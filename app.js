@@ -1,67 +1,179 @@
-const paths={Accueil:'<path d="m3 10 9-7 9 7v10h-6v-6H9v6H3z"/>',Bibliothèque:'<path d="M4 4h6v16H4zM14 4h6v16h-6zM6 8h2m8 0h2"/>',Flashcards:'<rect x="5" y="3" width="14" height="17" rx="3"/><path d="M8 8h8m-8 4h5M3 7v14h13"/>',Quiz:'<path d="M5 3h14v18H5zM9 8h6m-6 4h3m-3 4h6"/>',Révisions:'<path d="M20 7v5h-5M4 17v-5h5M5 8a8 8 0 0 1 13-3l2 2M19 16a8 8 0 0 1-13 3l-2-2"/>',Progression:'<path d="M4 20V10m5 10V5m5 15v-7m5 7V3"/>',check:'<path d="m5 12 5 5 9-10"/>'};const icon=n=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths[n]+'</svg>';const art='<svg class="hero-art" viewBox="0 0 210 210" aria-hidden="true"><g transform="rotate(12 105 105)"><rect x="43" y="23" width="130" height="166" rx="22" fill="#90afff"/><rect x="23" y="12" width="130" height="166" rx="22" fill="#fff"/><rect x="39" y="31" width="42" height="22" rx="11" fill="#dfe7ff"/><text x="60" y="47" text-anchor="middle" fill="#3657ae" font-family="system-ui" font-size="12" font-weight="700">EN</text><text x="39" y="87" font-family="system-ui" font-size="27" font-weight="800" fill="#1d315a">Hello!</text><path d="M39 105h94M39 119h64M39 133h80" stroke="#a9b9d9" stroke-width="6" stroke-linecap="round"/><circle cx="134" cy="166" r="28" fill="#b9f1d8"/><path d="m123 166 8 8 15-17" fill="none" stroke="#23715c" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></g><path d="m184 43 4-11 4 11 11 4-11 4-4 11-4-11-11-4z" fill="#ffdc91"/><circle cx="18" cy="176" r="5" fill="#a7eed5"/></svg>';
-const key='english-progress-v1';let records={},custom=[],daily=null,unlockedModule=0;try{let s=JSON.parse(localStorage.getItem(key)||'{}');records=s.records||{};custom=s.custom||[];daily=s.daily||null;unlockedModule=Number.isInteger(s.unlockedModule)?Math.max(0,Math.min(4,s.unlockedModule)):0}catch{};let all=()=>[...words,...custom],page='Accueil',idx=0,flip=false,query='',cat='',quiz=null,feedback='',score=0,total=0;const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),save=()=>localStorage.setItem(key,JSON.stringify({records,custom,daily,unlockedModule})),due=()=>all().filter(w=>records[w.id]&&records[w.id].due<=Date.now()),learned=()=>all().filter(w=>(records[w.id]?.stage||0)>=4),newWords=()=>all().filter(w=>!records[w.id]),pool=()=>page==='Révisions'?due():page==='Flashcards'?all():newWords().concat(due()),navs=['Accueil','Bibliothèque','Flashcards','Quiz','Révisions','Progression'];function go(p){page=p;idx=0;flip=false;feedback='';quiz=null;render()}function rateRecord(id,good){let old=records[id]?.stage||0,stage=good?Math.min(old+1,6):0;records[id]={stage,due:Date.now()+[0,1,3,7,14,30,60][stage]*86400000};if(!good)records[id].due=Date.now()+60000;}function rate(id,good){rateRecord(id,good);save();flip=false;render()}let audioPlayer=null,activeUtterance=null,playSerial=0,noticeTimer=null;
-let voicePreference='recorded';try{voicePreference=localStorage.getItem('ep-voice-pref-v2')||'recorded'}catch{}
-function englishVoices(){return 'speechSynthesis'in window?window.speechSynthesis.getVoices().filter(v=>/^en(?:[-_]|$)/i.test(v.lang)):[]}
-function rankVoice(v){let n=v.name.toLowerCase();return (/premium|enhanced|neural|natural|siri/.test(n)?100:0)+(/en-us/i.test(v.lang)?10:0)+(v.localService?2:0)}
-function preferredVoice(){let voices=englishVoices();return voices.find(v=>v.voiceURI===voicePreference)||voices.sort((a,b)=>rankVoice(b)-rankVoice(a))[0]}
-function refreshVoiceMenu(){let select=document.getElementById('voice-choice');if(!select)return;let options=[['recorded','Enregistrement intégré (recommandé)'],['device','Voix anglaise du téléphone']];for(let v of englishVoices().sort((a,b)=>rankVoice(b)-rankVoice(a)))options.push([v.voiceURI,v.name+' · '+v.lang]);select.replaceChildren(...options.map(([value,label])=>{let o=document.createElement('option');o.value=value;o.textContent=label;return o}));select.value=options.some(([v])=>v===voicePreference)?voicePreference:'recorded'}
-function changeVoice(value){voicePreference=value;try{localStorage.setItem('ep-voice-pref-v2',value)}catch{};render();audioNotice('Voix sélectionnée. Appuie sur Écouter pour la tester.')}
-function audioNotice(message){let status=document.getElementById('audio-status');if(status)status.textContent=message;clearTimeout(noticeTimer);if(message)noticeTimer=setTimeout(()=>{if(status)status.textContent=''},6500)}
-function playRecorded(w,serial){if(!recorded(w)){audioNotice("Audio intégré indisponible pour cette expression.");return}try{let player=new Audio('audio-v2/'+w.id+'.mp3');audioPlayer=player;player.volume=1;player.preload='auto';player.onplaying=()=>{if(serial===playSerial)audioNotice('Lecture de l’enregistrement…')};player.onended=()=>{if(serial===playSerial)audioNotice('Lecture terminée.')};player.onerror=()=>{if(serial===playSerial)audioNotice("Audio indisponible. Vérifie ta connexion puis réessaie.")};let result=player.play();if(result)result.catch(()=>{if(serial===playSerial)audioNotice("Appuie à nouveau sur Écouter (secours) pour lancer l’audio.")})}catch{audioNotice("Lecture indisponible. Réessaie dans Safari.")}}
-function speakWithDevice(w,serial,voice){if(!('speechSynthesis'in window)){audioNotice("Voix du téléphone indisponible. Essaie l’audio de secours.");return}const synth=window.speechSynthesis;try{if(synth.speaking||synth.pending)synth.cancel();if(synth.paused)synth.resume();let u=new SpeechSynthesisUtterance(w.term);if(voice)u.voice=voice;u.lang=voice?.lang||'en-US';u.rate=.95;u.volume=1;activeUtterance=u;let started=false;u.onstart=()=>{started=true;if(serial===playSerial)audioNotice('Lecture avec la voix du téléphone…')};u.onend=()=>{if(serial===playSerial)audioNotice('Lecture terminée.')};u.onerror=()=>{if(serial===playSerial)audioNotice("Cette voix ne se lance pas. Essaie une autre voix ou l’audio de secours.")};synth.speak(u);setTimeout(()=>{if(!started&&serial===playSerial){synth.cancel();audioNotice("La voix ne démarre pas. Essaie une autre voix ou l’audio de secours.")}},4000)}catch{audioNotice("Voix indisponible. Essaie l’audio de secours.")}}
-function audio(id,forceRecorded=false){let w=all().find(x=>x.id===id);if(!w)return;const serial=++playSerial;audioNotice('Chargement de la prononciation…');if(audioPlayer){audioPlayer.pause();audioPlayer=null}if('speechSynthesis'in window&&(speechSynthesis.speaking||speechSynthesis.pending))speechSynthesis.cancel();let voice=preferredVoice();let builtIn=recorded(w);if(forceRecorded||(builtIn&&(voicePreference==='recorded'||(voicePreference==='auto'&&(!voice||rankVoice(voice)<100))))){playRecorded(w,serial)}else speakWithDevice(w,serial,voice)}
-if('speechSynthesis'in window){window.speechSynthesis.addEventListener('voiceschanged',refreshVoiceMenu);englishVoices()}
-
-function translation(value,label){return typeof value==='string'&&value.trim()?'<details class="translation"><summary>'+esc(label)+'</summary><p lang="fr">'+esc(value)+'</p></details>':''}
-function meaning(w){return '<p lang="en">'+esc(w.definition)+'</p>'+translation(w.definitionFr,'Voir la définition en français')}
-function exampleText(w){return '<p class="example" lang="en">'+esc(w.example)+'</p>'+translation(w.exampleFr,'Voir la traduction de l’exemple')}
-const modules=[
- {title:'Les essentiels',description:'Conversations, expressions courantes et premiers réflexes professionnels.',start:0,end:36},
- {title:'Conversations et liens logiques',description:'Échanger, comprendre et relier ses idées.',start:36,end:71},
- {title:'Anglais au travail',description:'Communiquer au travail et maîtriser le vocabulaire financier.',start:71,end:102},
- {title:'Logistique et projets',description:'Achats, stocks et gestion de projets.',start:102,end:124},
- {title:'Vers le B2',description:'Expressions idiomatiques, communication et argumentation.',start:124,end:152}
+"use strict";
+const icons={
+home:'M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z',
+path:'M6 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM18 21a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM8.5 5.5h8a3.25 3.25 0 0 1 0 6.5h-9a3.25 3.25 0 0 0 0 6.5h8',
+lab:'M3 4h7v7H3zM14 14h7v7h-7zM3 15h7v6H3zM17.5 2v9M13 6.5h9',
+book:'M12 6c-3-2-6-2-10-2v15c4 0 7 0 10 2 3-2 6-2 10-2V4c-4 0-7 0-10 2zM12 6v15',
+progress:'M4 20V12m5 8V5m5 15v-9m5 9V3',
+user:'M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9ZM4 21a8 6 0 0 1 16 0',
+right:'m9 5 7 7-7 7',go:'M4 12h16m-7-7 7 7-7 7',back:'M20 12H4m7-7-7 7 7 7',down:'m6 9 6 6 6-6',
+clock:'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 6v6l4 2',
+check:'m4 12 5 5L20 6',star:'M6 4Q6 3 7 3h10q1 0 1 1v17l-6-4-6 4z',
+close:'M5 5l14 14M19 5 5 19',head:'M3 15v-3a9 9 0 1 1 18 0v3M3 14a1 1 0 0 1 1-1h3v8H5q-2 0-2-2zM21 14a1 1 0 0 0-1-1h-3v8h2q2 0 2-2z',
+chat:'M3 7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v8a3 3 0 0 1-3 3h-6l-6 4v-4a3 3 0 0 1-3-3zM8 9h8m-8 4h5',
+mic:'M9 5a3 3 0 0 1 6 0v6a3 3 0 1 1-6 0zM5 10v1a7 7 0 0 0 14 0v-1M12 18v4m-3 0h6',
+stop:'M5 5h14v14H5z',audio:'M3 9h4l5-5v16l-5-5H3ZM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14',
+bag:'M3 6h18v14H3zM8 6V3h8v3M3 11q9 4 18 0M12 12v3',
+pen:'m4 16 12-12q2-2 4 0t0 4L8 20l-5 1zM14 6l4 4',
+cards:'M7 4h13v16H7zM3 7v14M10 9h7m-7 4h5',
+target:'M21 12a9 9 0 1 1-9-9M16.5 12a4.5 4.5 0 1 1-4.5-4.5m0 4.5 9-9m-4-1-1 6 6-1',
+repeat:'M20 4v6h-6M4 20v-6h6M5 9a8 8 0 0 1 13-3l2 4M4 14l2 4a8 8 0 0 0 13-3',
+plus:'M12 4v16M4 12h16',checklist:'M9 5h11M9 12h11M9 19h11M3 4l1 1 2-2M3 11l1 1 2-2M3 18l1 1 2-2',
+save:'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',play:'M7 4 20 12 7 20z',
+cal:'M3 5h18v16H3zM8 3v4M16 3v4M3 10h18M8 15h2m4 0h2',search:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM15 15l6 6',spark:'M12 3q1 8 9 9-8 1-9 9-1-8-9-9 8-1 9-9ZM19 2v5m-2.5-2.5h5'
+};
+const ic=n=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85" aria-hidden="true"><path d="${icons[n]||icons.spark}"/></svg>`;
+const nav=[['home','Accueil','home'],['path','Parcours','path'],['lab','Ateliers','lab'],['library','Lexique','book'],['progress','Progrès','progress']];
+const link=(to,text,css='text')=>`<a class="${css}" href="#${to}">${text}</a>`;
+const btn=(action,text,css='btn')=>`<button type="button" class="${css}" onclick="${esc(action)}">${text}</button>`;
+const pill=t=>`<span class="pill">${t}</span>`;
+const fold=(label,content)=>content?`<details><summary>${esc(label)}</summary><div>${content}</div></details>`:'';
+const fr=(text,label='Voir la traduction')=>text?fold(label,esc(text)):'';
+const say=(text,id='',label='Écouter',rate=1)=>`<button class="btn audio" type="button" data-text="${esc(text)}" data-id="${esc(id)}" onclick="speak(this,${rate})">${ic('audio')}${label}</button>`;
+const meter=(i,n)=>`<div class="meter"><span style="width:${Math.min(100,i*100/(n||1))}%"></span></div>`;
+const opt=(val,title,current)=>`<option value="${esc(val)}" ${val==current?'selected':''}>${esc(title)}</option>`;
+const options=(list,i)=>list.map((x,j)=>opt(j,x,i)).join('');
+const themes=(idx=S.field)=>options(fields.map(f=>f.name),idx);
+const bar=(title,extra='')=>`<div class="between section"><h2>${title}</h2>${extra}</div>`;
+const pageHead=(title,sub='',parent='',label='Retour')=>`${parent?link(parent,ic('back')+label,'back'):''}<div class="pagehead"><h1>${esc(title)}</h1>${sub?'<p>'+esc(sub)+'</p>':''}</div>`;
+const tile=(ico,c)=>`<span class="tile color${c}">${ic(ico)}</span>`;
+const line=(ico,n,t,s)=>`${tile(ico,n)}<span class="grow"><b>${esc(t)}</b><small>${esc(s)}</small></span>${ic('right')}`;
+const rowLink=(target,ico,c,t,s)=>link(target,line(ico,c,t,s),'line');
+const rowButton=(action,ico,c,t,s)=>btn(action,line(ico,c,t,s),'line');
+function activity(){
+ let start=-((new Date().getDay()+6)%7),dates=Array.from({length:7},(_,i)=>day(start+i)),num=dates.filter(k=>S.log[k]).length;
+ return `<section class="panel week"><div class="between"><h2>Ma semaine</h2>${link('progress',ic('go')+'<span class="sr">Voir mes progrès</span>','circle')}</div>
+ <div class="days">${dates.map((d,i)=>`<div class="${S.log[d]?'studied ':''}${d===day()?'today':''}"><span>${'LMMJVSD'[i]}</span><b>${S.log[d]?ic('check'):Number(d.slice(-2))}</b></div>`).join('')}</div>
+ <div class="between small"><span>Objectif hebdomadaire</span><b>${num} / ${S.goal} jours</b></div>${meter(num,S.goal)}
+ <div class="between metrics">${link('review',ic('repeat')+'<span><b>'+due().length+'</b> à revoir</span>','text')}${link('library/master',ic('star')+'<span><b>'+learned().length+'</b> acquis</span>','text')}</div></section>`
+}
+const studio=[
+ ['listen','Écoute','Comprendre un message','head'],['dialog','Conversation','Dialogues guidés','chat'],['grammar','Grammaire','Règles et exercices','book'],['interview','Entretien','Simuler un recrutement','bag'],
+ ['sort','Phrases','Remettre les mots en ordre','pen'],['verbs','Verbes','76 verbes et leurs formes','cards'],['oral','Prononciation','Écouter et se réécouter','mic'],['dict','Dictée','Écrire ce que tu entends','head'],
+ ['read','Lecture','Lire et comprendre','book'],['quiz','Quiz','Retrouver les bons mots','checklist'],['cards','Flashcards','Mémoriser avec des cartes','cards'],['review','Révisions','Retrouver tes difficultés','repeat']
 ];
-const recorded=w=>/^ep(?:[0-9]|[12][0-9]|3[0-5])$/.test(w.id);
-function todayKey(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
-function moduleWords(m){return words.slice(m.start,m.end)}
-function moduleStats(m){let list=moduleWords(m);return {count:list.length,seen:list.filter(w=>records[w.id]).length,solid:list.filter(w=>(records[w.id]?.stage||0)>=2).length,mastered:list.filter(w=>(records[w.id]?.stage||0)>=4).length}}
-function moduleReady(m){let s=moduleStats(m);return s.seen>=Math.ceil(s.count*.8)&&s.solid>=Math.ceil(s.count*.4)}
-function activeModule(){let i=modules.findIndex(m=>!moduleReady(m));let next=Math.max(unlockedModule,i<0?modules.length-1:i);if(next!==unlockedModule){unlockedModule=next;save()}return unlockedModule}
-function unlockedWords(){return words.slice(0,modules[activeModule()].end).concat(custom)}
-function byId(id){return all().find(w=>w.id===id)}
-function makeDaily(){
- let eligible=unlockedWords(),d=Date.now(),pending=eligible.filter(w=>records[w.id]&&records[w.id].due<=d).sort((a,b)=>records[a.id].due-records[b.id].due),fresh=eligible.filter(w=>!records[w.id]);
- let review=pending.slice(0,8),newLimit=pending.length>=8?2:pending.length>=4?3:5,nw=fresh.slice(0,newLimit);
- // If no new material is unlocked, the next due review will advance the module.
- return {date:todayKey(),queue:review.concat(nw).map(w=>w.id),reviews:review.length,novel:nw.length,done:[],quizIds:[],answers:[],quizIndex:0,finished:false};
+function studioCards(max=12){
+ return '<div class="studio">'+studio.slice(0,max).map(([to,title,sub,ico],i)=>link(to,`<div class="between">${tile(ico,i%6)}${ic('right')}</div><b>${title}</b><small>${sub}</small>`,'panel studioitem')).join('')+'</div>'
 }
-function session(){if(!daily||daily.date!==todayKey()){daily=makeDaily();save()}return daily}
-function startDaily(){session();go('Séance')}
-function dailyWord(){let d=session();return d.queue.map(byId).find(w=>w&&!d.done.includes(w.id))}
-function dailyRate(id,good){let d=session(),w=dailyWord();if(!w||w.id!==id)return;rateRecord(id,good);d.done.push(id);flip=false;save();render()}
-function buildDailyQuiz(d){if(d.quizIds.length||!d.queue.length)return;d.quizIds=d.queue.filter(id=>byId(id)).slice(-Math.min(3,d.queue.length));d.quizOptions={};for(let id of d.quizIds){let choices=all().filter(x=>x.id!==id);let opts=[id,...choices.sort(()=>Math.random()-.5).slice(0,3).map(x=>x.id)].sort(()=>Math.random()-.5);d.quizOptions[id]=opts}save()}
-function dailyAnswer(id){let d=session(),target=d.quizIds[d.quizIndex];if(!target||d.answers[d.quizIndex])return;d.answers[d.quizIndex]={target,answer:id,correct:target===id};if(target!==id){let r=records[target];if(r)r.due=Math.min(r.due,Date.now()+60000)}save();render()}
-function dailyNext(){let d=session();if(!d.answers[d.quizIndex])return;d.quizIndex++;if(d.quizIndex>=d.quizIds.length)d.finished=true;save();render()}
-function dailySection(){
- let d=session(),w=dailyWord(),done=d.done.length,total=d.queue.length,progress=total?Math.round(100*done/total):0,mod=activeModule();
- let top='<div class="section-title"><h1>Ma séance du jour</h1><button onclick="go(\'Accueil\')">Accueil</button></div><p>Parcours : '+esc(modules[mod].title)+'</p><div class="panel daily-head"><span class="tag">Objectif : 10 à 15 min</span><p>'+d.reviews+' à réviser · '+d.novel+' nouvelles · '+done+'/'+total+' travaillées</p><div class="bar"><i style="width:'+progress+'%"></i></div></div>';
- if(w){let isReview=d.queue.indexOf(w.id)<d.reviews;return top+'<div class="panel flash-panel"><span class="tag">'+(isReview?'Révision':'Nouvelle expression')+' · '+esc(w.cat)+'</span><div class="word">'+esc(w.term)+'</div>'+(flip?meaning(w)+exampleText(w):'<p>Prononce l’expression puis essaie de retrouver son sens.</p>')+'<div class="actions"><button onclick="audio(\''+esc(w.id)+'\')">Écouter</button><button onclick="flip=!flip;render()">'+(flip?'Masquer':'Voir la définition')+'</button></div>'+(flip?'<div class="actions"><button onclick="dailyRate(\''+esc(w.id)+'\',false)">À revoir</button><button class="primary" onclick="dailyRate(\''+esc(w.id)+'\',true)">Je connais</button></div>':'')+'</div>'}
- if(!total)return top+'<div class="panel"><h2>Tu es à jour !</h2><p>Il n’y a aucune expression à réviser dans ton parcours pour l’instant. Les prochaines séances se renouvellent selon tes acquis et les échéances de révision.</p><button onclick="go(\'Flashcards\')">Pratiquer librement</button></div>';
- buildDailyQuiz(d);let id=d.quizIds[d.quizIndex],question=byId(id);
- if(d.finished||!question){let right=d.answers.filter(a=>a.correct).length;return top+'<div class="panel finish-panel"><span class="tag">Séance terminée</span><h2>Excellent travail !</h2><p>'+done+' expressions travaillées · '+right+'/'+d.quizIds.length+' au mini-quiz.</p><p>Demain, la séance se préparera automatiquement en fonction de tes révisions et de tes nouveaux acquis.</p><button class="primary" onclick="go(\'Accueil\')">Retour à l’accueil</button> <button onclick="go(\'Flashcards\')">Pratique libre</button></div>'}
- let a=d.answers[d.quizIndex];return top+'<div class="panel"><span class="tag">Mini-quiz '+(d.quizIndex+1)+'/'+d.quizIds.length+'</span><h2>Which expression matches?</h2>'+meaning(question)+'<div class="list">'+(d.quizOptions[id]||[]).map(byId).filter(Boolean).map(x=>'<button '+(a?'disabled':'')+' onclick="dailyAnswer(\''+esc(x.id)+'\')">'+esc(x.term)+'</button>').join('')+'</div>'+(a?'<p class="quiz-feedback '+(a.correct?'good':'bad')+'">'+(a.correct?'Correct!':'Réponse : '+esc(question.term))+'</p>'+exampleText(question)+'<button class="primary" onclick="dailyNext()">'+(d.quizIndex+1===d.quizIds.length?'Terminer ma séance':'Question suivante')+'</button>':'')+'</div>'
+function home(){
+ const f=fields[S.field],g=S.guided,done=g?.finished&&g.date===day(),resume=g&&!g.finished&&g.at>0,exam=!resume&&countDone(S.lv)===12&&!S.tests[S.lv];
+ const [l,r]=resume?[lessons[g.unit],g.round]:nextLesson();
+ const title=exam?'Bilan du niveau '+levels[S.lv]:done?'Séance terminée !':l.title;
+ const date=new Intl.DateTimeFormat('fr-FR',{weekday:'long',month:'long',day:'numeric'}).format(new Date());
+ const action=resume?'Reprendre ma séance':exam?'Passer le bilan':done?'Continuer à apprendre':'Commencer ma séance';
+ let fieldIntro=f.id?f.scene:'Choisir un domaine';
+ return `<div class="welcome between"><div><h1>Bonjour${S.name?', '+esc(S.name):''} !</h1><p class="date">${date}</p></div>
+ <div class="rightlinks">${!S.placed?link('placement',ic('target')+'Évaluer mon niveau','text'):''}${link('settings',ic('bag')+f.name+ic('down'),'btn')}</div></div>
+ <div class="topgrid"><section class="hero"><div class="heroCopy"><div class="eyebrow"><span></span>${exam?'Évaluation':done?'Objectif du jour atteint':'Séance du jour'}</div>
+ <h2>${title}</h2><div class="row info">${ic('clock')} ${exam?'10 questions':'10 à 15 min'} <em></em> ${levels[resume?l.lv:S.lv]} · ${exam?'Bilan':resume?'Activité '+(g.at+1)+' sur '+g.steps.length:done?'Pratique libre':r===2?'Consolidation':'Leçon '+(l.id%6+1)+' sur 6'}</div>
+ ${btn(exam?'startExam()':'guided()',action+ic('go'),'btn mint')}</div></section>${activity()}</div>
+ ${bar('Ateliers de pratique',link('lab','Tous les ateliers'+ic('go')))}${studioCards(4)}
+ <div class="lower"><section>${bar('Mon parcours',link('path','Voir le parcours'+ic('go')))}
+ <div class="panel pad"><div class="row">${tile('path',1)}<div class="grow"><b>${levels[S.lv]} · ${levelNames[S.lv]}</b><small>${countDone(S.lv)} / 12 étapes validées</small></div>${link('path',ic('right')+'<span class="sr">Choisir une leçon</span>','circle')}</div>${meter(countDone(S.lv),12)}
+ <p>${goals[S.lv]}.</p></div></section>
+ <section>${bar('Anglais par domaine',link('fields','13 thèmes'+ic('go')))}
+ <div class="panel list">${rowLink(f.id?'dialog/'+f.id:'fields','bag',3,fieldIntro,f.id?f.name:'Du quotidien au monde professionnel') }${rowLink('library/field','cards',0,'Vocabulaire ciblé',f.name)}</div></section></div>`
 }
-function pathPanel(){let d=session(),active=activeModule();return '<section class="panel pathway"><div class="section-title"><h2>Ton parcours B1 → B2</h2><span class="tag">'+words.length+' expressions</span></div><p>La séance sélectionne automatiquement les expressions à découvrir et à réviser. Les modules avancent lorsque suffisamment de mots ont été pratiqués et consolidés.</p><div class="module-list">'+modules.map((m,i)=>{let s=moduleStats(m),state=i<active?'Débloqué':i===active?'En cours':'À venir';return '<div class="module-row"><span class="module-number">'+(i+1)+'</span><div class="module-main"><b>'+esc(m.title)+'</b><small>'+esc(m.description)+'</small><div class="bar"><i style="width:'+Math.round(s.seen/s.count*100)+'%"></i></div><small>'+s.seen+'/'+s.count+' travaillées · '+s.mastered+' maîtrisées</small></div><span class="module-status">'+state+'</span></div>'}).join('')+'</div><p class="module-note">Ce parcours de vocabulaire accompagne la progression, mais ne constitue pas à lui seul une certification de niveau B2.</p></section>'}
-function dailyOverview(){let d=session();return '<section class="panel daily-overview"><div><span class="tag">Séance personnalisée</span><h2>'+ (d.finished?'Séance terminée !':'Ta séance du jour')+'</h2><p>'+d.reviews+' révisions · '+d.novel+' nouvelles expressions · '+d.done.length+'/'+d.queue.length+' travaillées</p></div><button class="primary" onclick="startDaily()">'+(d.finished?'Voir le bilan':d.done.length?'Reprendre ma séance':'Commencer ma séance')+'</button></section>'}
-
-function card(w){if(!w)return '<div class="panel">Tout est à jour. Reviens plus tard ou explore la bibliothèque.</div>';return '<div class="panel flash-panel"><span class="tag">'+esc(w.cat)+'</span><div class="word">'+esc(w.term)+'</div>'+(flip?meaning(w)+exampleText(w):'<p>Essaie de retrouver le sens en anglais.</p>')+'<div class="actions"><button onclick="audio(\''+w.id+'\')">Écouter</button>'+((voicePreference!=='recorded'&&recorded(w))?'<button class="audio-backup" onclick="audio(\''+esc(w.id)+'\',true)">Écouter (secours)</button>':'')+'<button onclick="flip=!flip;render()">'+(flip?'Masquer':'Voir la définition')+'</button></div>'+(flip?'<div class="actions"><button onclick="rate(\''+w.id+'\',false)">À revoir</button><button class="primary" onclick="rate(\''+w.id+'\',true)">Je connais</button></div>':'')+'<div class="actions"><button onclick="idx=Math.max(0,idx-1);flip=false;render()">Précédent</button><button onclick="idx++;flip=false;render()">Suivant</button></div></div>'}
-function choose(){let a=all(),w=a[Math.floor(Math.random()*a.length)],opts=[w,...a.filter(x=>x.id!==w.id).sort(()=>Math.random()-.5).slice(0,3)].sort(()=>Math.random()-.5);quiz={w,opts};feedback=''}function answer(id){if(feedback)return;total++;if(id===quiz.w.id){score++;feedback='Correct!'}else feedback='Not quite. Answer: '+quiz.w.term;render()}
-function render(){ $('nav').innerHTML=navs.map(p=>'<button class="'+(page===p||(page==='Séance'&&p==='Accueil')?'active':'')+'" '+(page===p?'aria-current="page"':'')+' onclick="go(\''+p+'\')">'+icon(p)+'<span>'+p+'</span></button>').join('');let content='';if(page==='Accueil'){content='<p class="greeting">TON ESPACE PERSONNEL</p><h1>Ready to learn?</h1><section class="hero"><div class="hero-copy"><span class="tag">YOUR DAILY ENGLISH</span><h1>Make English a habit.</h1><p>Des expressions utiles et une pratique régulière, à ton rythme.</p><button class="primary" onclick="startDaily()">Commencer ma séance</button></div>'+art+'</section>'+dailyOverview()+'<div class="stats"><div class="stat"><div class="stat-icon">'+icon('Bibliothèque')+'</div><strong>'+all().length+'</strong><span>Expressions</span></div><div class="stat"><div class="stat-icon">'+icon('Révisions')+'</div><strong>'+due().length+'</strong><span>À réviser</span></div><div class="stat"><div class="stat-icon">'+icon('check')+'</div><strong>'+learned().length+'</strong><span>Maîtrisées</span></div></div><div class="section-title"><h2>À découvrir</h2><button onclick="go(\'Bibliothèque\')">Bibliothèque</button></div>'+card(pool()[idx%Math.max(1,pool().length)])+pathPanel()}
-if(page==='Séance')content=dailySection();
-if(page==='Flashcards'||page==='Révisions'){let p=pool();content='<h1>'+page+'</h1><p>'+p.length+' expressions disponibles</p>'+card(p[idx%Math.max(1,p.length)])}
-if(page==='Bibliothèque'){content='<h1>Bibliothèque</h1><p>Explore le vocabulaire et retrouve les expressions par thème.</p><div class="toolbar"><input id="search" placeholder="Rechercher…" value="'+esc(query)+'" oninput="query=this.value;render();let e=document.getElementById(\'search\');e.focus();e.setSelectionRange(e.value.length,e.value.length)"><select onchange="cat=this.value;render()"><option value="">Toutes catégories</option>'+[...new Set(all().map(w=>w.cat))].map(c=>'<option '+(cat===c?'selected':'')+'>'+esc(c)+'</option>').join('')+'</select></div><div class="library-grid">'+all().filter(w=>(!cat||cat===w.cat)&&(w.term+' '+w.definition).toLowerCase().includes(query.toLowerCase())).map(w=>'<article class="item"><span class="tag">'+esc(w.cat)+'</span><h3>'+esc(w.term)+'</h3>'+meaning(w)+exampleText(w)+'<button onclick="audio(\''+w.id+'\')">Écouter</button>'+((voicePreference!=='recorded'&&recorded(w))?'<button class="audio-backup" onclick="audio(\''+esc(w.id)+'\',true)">Écouter (secours)</button>':'')+'</article>').join('')+'</div><form class="panel" onsubmit="add(event)"><h2>Ajouter une expression</h2><input required name="term" placeholder="Expression"><input required name="definition" placeholder="Définition en anglais"><input name="definitionFr" placeholder="Définition en français (facultatif)" lang="fr"><input required name="example" placeholder="Exemple en anglais"><input name="exampleFr" placeholder="Traduction de l’exemple (facultatif)" lang="fr"><button class="primary">Ajouter</button></form>'}
-if(page==='Quiz'){if(!quiz)choose();content='<h1>Quiz</h1><div class="panel"><span class="tag">Score '+score+'/'+total+'</span><h2>Which expression matches?</h2>'+meaning(quiz.w)+'<div class="list">'+quiz.opts.map(w=>'<button '+(feedback?'disabled':'')+' onclick="answer(\''+w.id+'\')">'+esc(w.term)+'</button>').join('')+'</div><p class="quiz-feedback '+(feedback==='Correct!'?'good':'bad')+'" aria-live="polite">'+esc(feedback)+'</p>'+(feedback?exampleText(quiz.w)+'<button class="primary" onclick="choose();render()">Question suivante</button>':'')+'</div>'}
-if(page==='Progression'){content='<h1>Ta progression</h1><div class="panel"><h2>'+learned().length+' / '+all().length+' maîtrisées</h2><div class="bar"><i style="width:'+learned().length/all().length*100+'%"></i></div><p>'+Object.keys(records).length+' expressions travaillées · '+due().length+' à réviser</p><p>Les évaluations positives espacent progressivement les révisions : 1, 3, 7, 14, 30 et 60 jours.</p></div><div class="panel"><h2>Sauvegarde</h2><p>Les données restent dans ce navigateur. Exporte une copie avant de changer d’appareil.</p><button onclick="backup()">Exporter mes données</button><p>Importer une sauvegarde :</p><input type="file" accept=".json,application/json" onchange="restore(this.files[0])"></div>'}
-$('app').innerHTML=content}
-function add(e){e.preventDefault();let f=new FormData(e.target);custom.push({id:'u'+Date.now(),term:f.get('term'),definition:f.get('definition'),example:f.get('example'),definitionFr:f.get('definitionFr'),exampleFr:f.get('exampleFr'),cat:'Personnel'});save();render()}function backup(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({records,custom,daily,unlockedModule})],{type:'application/json'}));a.download='english-progress-backup.json';a.click();URL.revokeObjectURL(a.href)}async function restore(f){if(!f)return;try{let s=JSON.parse(await f.text());if(!s.records||!Array.isArray(s.custom)||!s.custom.every(w=>typeof w.id==='string'&&/^u\d+$/.test(w.id)&&['term','definition','example','cat'].every(k=>typeof w[k]==='string')))throw Error();if(!confirm('Remplacer les données locales par cette sauvegarde ?'))return;records=s.records;custom=s.custom;daily=null;unlockedModule=Number.isInteger(s.unlockedModule)?Math.max(0,Math.min(4,s.unlockedModule)):0;save();render()}catch{alert('Sauvegarde invalide.')}}render();refreshVoiceMenu();if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+function pathView(i){
+ let lv=limit(Number(i),5,S.lv),n=countDone(lv);
+ return pageHead('Mon parcours','Choisis un niveau à explorer ou fais le test d’orientation.')+`<div class="between wraprow">
+ <div class="tabs">${levels.map((s,j)=>link('path/'+j,s+(S.tests[j]?' ✓':''),lv===j?'on':'')).join('')}</div>${link('placement','Évaluer mon niveau '+ic('go'))}</div>
+ <section class="panel pad pathbox"><div class="between wraprow"><div><h2>${levels[lv]} · ${levelNames[lv]}</h2><p>${goals[lv]}.</p></div>
+ ${lv===S.lv?pill('Niveau actuel'):btn('useLevel('+lv+')','Choisir ce niveau','btn primary')}</div>${meter(n,12)}<small>${n} / 12 étapes validées</small></section>
+ <div class="panel list">${track(lv).map((l,i)=>`<div class="lesson"><div class="row grow"><span class="num">${i+1}</span><div><b>${l.title}</b><small>${l.topic}</small></div></div><div class="row">${[0,1].map(r=>btn('guided('+l.id+','+r+')',(S.done[l.id+'_'+r]?ic('check'):'')+(r?'Pratiquer':'Découvrir'),S.done[l.id+'_'+r]?'btn good':'btn')).join('')}</div></div>`).join('')}</div>
+ <section class="panel pad"><h2>Bilan ${levels[lv]}</h2><p>Valide les deux étapes de chaque leçon avec au moins 70 % de bonnes réponses. Le bilan propose ensuite 10 questions. Avec 8 bonnes réponses, ${lv===4?'tu passes en consolidation C1':'tu peux passer au niveau '+levels[lv+1]}.</p>
+ ${n===12?btn('startExam('+lv+')',S.tests[lv]?'Refaire le bilan':'Passer le bilan','btn primary'):pill((12-n)+' étape(s) restante(s)')}
+ <small>Ces repères servent à organiser tes séances. Ils ne certifient pas un niveau de langue.</small></section>`
+}
+function useLevel(lv){
+ if(S.lv!==lv){S.lv=lv;S.guided=null}S.placed=true;save();go('home')
+}
+function settings(){
+ return `<div class="narrow">${pageHead('Mon profil','Ces préférences restent sur cet appareil.','home','Accueil')}
+ <form class="panel pad stack" onsubmit="saveProfile(event)">
+ <label>Prénom ou pseudo (facultatif)<input name="name" maxlength="25" value="${esc(S.name)}" autocomplete="off" placeholder="Ton prénom"></label>
+ <label>Niveau de travail<select name="level">${options(levels.map((x,i)=>x+' · '+levelNames[i]),S.lv)}</select></label>
+ ${link('placement','Je ne connais pas mon niveau '+ic('go'))}
+ <label>Domaine de pratique<select name="field">${themes()}</select></label>
+ <label>Objectif par semaine<select name="goal">${[3,5,7].map(g=>opt(g,g+' jours',S.goal)).join('')}</select></label>
+ <small>Changer de niveau ou de domaine relance la séance en cours. Les acquis restent enregistrés.</small>
+ <label>Voix et prononciation<select id="voice" name="voice">${voiceOptions()}</select></label>
+ <p>La lecture automatique combine les voix anglaises de ton appareil et les pistes intégrées. Les ajouts personnels utilisent la voix de ton appareil.</p>
+ <div class="row wraprow">${say('Hello, nice to meet you.','','Tester la voix')}${say('follow up on','ep0','Tester une fiche')}</div>
+ <button class="btn primary">Enregistrer mes choix</button>
+ <h2>Écoute hors connexion</h2><small>Les pistes de synthèse se chargent au fil des écoutes. Télécharge-les en une fois pour les garder dans ce navigateur, sous réserve d’espace disponible.</small>
+ ${btn('downloadAudio(this)',ic('save')+'Télécharger les pistes · '+audioSize()+' Mo')}</form>${link('backup','Sauvegarde et confidentialité '+ic('go'))}</div>`
+}
+function progress(){
+ let dates=Array.from({length:30},(_,i)=>S.log[day(-i)]).filter(Boolean),sum=k=>dates.reduce((a,d)=>a+d[k],0);
+ let scores=badges.map(b=>[b,...dates.reduce(([a,c],d)=>[a+(d.scores[b]?.[0]||0),c+(d.scores[b]?.[1]||0)],[0,0])]);
+ return pageHead('Mes progrès','Les activités des 30 derniers jours sur cet appareil.')+`<div class="numbers">${[[dates.length,'Jours actifs'],[sum('sessions'),'Séances terminées'],[sum('talk'),'Réponses libres']].map(([n,t])=>'<div class="panel pad"><strong>'+n+'</strong><small>'+t+'</small></div>').join('')}</div>
+ <div class="lower"><div><section class="panel pad"><h2>Mes résultats</h2>${scores.map(([b,n,t])=>`<div class="result"><div class="between"><b>${b}</b><span>${t?n+' / '+t+' · '+Math.round(n/t*100)+' %':'À découvrir'}</span></div>${meter(n,t)}</div>`).join('')}<small>Résultats des exercices corrigés, hors test d’orientation. L’oral libre reste en autoévaluation.</small></section></div><div>
+ <div class="panel list">${rowLink('review','repeat',3,'À reprendre',due().length+' fiches dues · '+Object.keys(S.mistakes).length+' exercices à revoir')}${rowLink('library/master','star',1,'Mes acquis',learned().length+' fiches maîtrisées sur '+Object.keys(S.records).length+' travaillées depuis le début')}${rowLink('path','path',0,'Parcours '+levels[S.lv],countDone(S.lv)+' / 12 étapes validées')}${rowLink('backup','save',2,'Sauvegarde','Exporter ou importer mes données')}</div>
+ <div class="panel pad"><h2>Comment ça marche ?</h2><p>Une fiche réussie revient après 1, 3, 7, 14, 30 puis 60 jours. À partir de quatre réussites espacées, elle entre dans tes acquis. Une erreur la remet en révision.</p></div></div></div>`
+}
+function backupView(){
+ return `<div class="narrow">${pageHead('Sauvegarde','Les progrès sont enregistrés dans ce navigateur. Un autre téléphone a son propre parcours.','progress','Mes progrès')}
+ <section class="panel pad stack"><h2>Garder une copie</h2><p>Exporte tes données avant de changer d’appareil, d’effacer les données du navigateur ou de réinstaller l’application. Conserve le fichier JSON pour toi.</p>${btn('backup()',ic('save')+'Exporter mes données','btn primary')}<label>Importer une sauvegarde, y compris de la version précédente<input type="file" accept=".json,application/json" onchange="restore(this.files[0]);this.value=''"></label>
+ <small>Les anciennes fiches et leurs révisions sont reprises. La première séance du nouveau parcours démarre au début. Les enregistrements au micro restent temporaires et ne sont pas inclus.</small></section></div>`
+}
+let libQuery='',libFilter='',libCat='',libMax=24;
+function toggleStar(id,el){
+ let on=S.stars.includes(id);S.stars=on?S.stars.filter(k=>k!==id):S.stars.concat(id);save();el.classList.toggle('saved',!on);el.setAttribute('aria-pressed',String(!on));
+ if(libFilter==='star'&&page==='library')relist()
+}
+const fav=id=>`<button class="circle ${S.stars.includes(id)?'saved':''}" aria-label="Favori" aria-pressed="${S.stars.includes(id)}" onclick="toggleStar('${id}',this)">${ic('star')}</button>`;
+const meaning=w=>`<p lang="en">${esc(w.definition)}</p>${fr(w.definitionFr,'Définition en français')}<div class="example"><div lang="en">${esc(w.example)}</div>${fr(w.exampleFr,'Traduction de l’exemple')}${say(w.example,'','Écouter la phrase')}</div>`;
+function filteredWords(){
+ return all().filter(w=>(!libCat||w.cat===libCat)&&(!libFilter||
+ (libFilter==='field'&&w.field===S.field)||(libFilter==='star'&&S.stars.includes(w.id))||(libFilter==='master'&&S.records[w.id]?.stage>=4)||(libFilter==='mine'&&w.id.startsWith('u'))||levels[w.lv]===libFilter)&&(!libQuery||norm([w.term,w.definition,w.definitionFr,w.example,w.exampleFr].join(' ')).includes(norm(libQuery))))
+}
+function relist(){
+ let set=filteredWords();$('match').textContent=set.length+' fiches';$('deck').hidden=!set.length;
+ $('results').innerHTML=set.length?set.slice(0,libMax).map(w=>`<article class="panel pad"><div class="between">${pill(esc((levels[w.lv]?levels[w.lv]+' · ':'')+w.cat))}${fav(w.id)}</div><h2 lang="en">${esc(w.term)}</h2>${meaning(w)}${say(w.term,w.id,'Écouter le mot')}</article>`).join(''):'<p>Aucune fiche dans cette sélection. Essaie un autre filtre.</p>';
+ $('more').hidden=set.length<=libMax
+}
+function addWord(e){
+ e.preventDefault();let f=new FormData(e.target),get=k=>String(f.get(k)).trim();
+ if(!get('term')||!get('definition')||!get('example'))return toast('Complète les trois champs obligatoires.');
+ S.custom.push({id:'u'+Date.now(),cat:'Personnel',term:get('term'),definition:get('definition'),definitionFr:get('definitionFr'),example:get('example'),exampleFr:get('exampleFr')});save();go('library/mine');toast('Fiche ajoutée.')
+}
+function library(i){
+ libFilter=i||'';libQuery='';libCat='';libMax=24;
+ return pageHead('Mon lexique','Recherche un mot, une expression ou une phrase en anglais ou en français.')+`<div class="filters"><input aria-label="Recherche" type="search" placeholder="Rechercher…" oninput="libQuery=this.value;libMax=24;relist()"><select aria-label="Sélection" onchange="libFilter=this.value;libMax=24;relist()">${[['','Tout le lexique'],['field',fields[S.field].name],['star','Favoris'],['mine','Mes ajouts'],['master','Mes acquis'],...levels.map(l=>[l,l])].map(([v,t])=>opt(v,t,libFilter)).join('')}</select><select aria-label="Catégorie" onchange="libCat=this.value;libMax=24;relist()"><option value="">Toutes les catégories</option>${[...new Set(all().map(w=>w.cat))].sort((a,b)=>a.localeCompare(b,'fr')).map(c=>opt(c,c,'')).join('')}</select></div>
+ <div class="between section wraprow"><b id="match"></b><div class="row wraprow">${link('add',ic('plus')+'Ajouter une fiche','text')}<button class="btn" id="deck" onclick="drill(filteredWords().map(w=>'card:'+w.id),'Mes fiches','library')">Flashcards</button></div></div><div id="results"></div><button class="btn" id="more" onclick="libMax+=24;relist()">Afficher plus</button>`
+}
+function addView(){return `<div class="narrow">${pageHead('Nouvelle fiche','','library','Lexique')}<form class="panel pad stack" onsubmit="addWord(event)">${[['term','Mot ou expression'],['definition','Définition anglaise'],['definitionFr','Définition française (facultatif)'],['example','Phrase en anglais'],['exampleFr','Traduction (facultatif)']].map(([k,t])=>`<label>${t}<input ${k.endsWith('Fr')?'':'required'} name="${k}" maxlength="${k==='term'?100:500}"></label>`).join('')}<button class="btn primary">Ajouter</button></form></div>`}
+function labs(){return pageHead('Ateliers','Choisis une compétence à travailler à ton rythme.')+studioCards()+bar('Personnaliser ma pratique')+'<div class="panel list">'+rowLink('fields','bag',3,'Explorer les 13 thèmes',fields[S.field].name)+rowLink('placement','target',1,'Test d’orientation','15 questions pour choisir un niveau')+'</div>'}
+function domains(){
+ return pageHead('Anglais par domaine','Choisis le thème de tes séances. Les autres situations restent accessibles dans les ateliers.','lab','Ateliers')+'<div class="domainlist">'+fields.map(f=>btn('useDomain('+f.id+')',line(f.id===S.field?'check':'bag',f.id%6,f.name,f.scene),'line panel '+(S.field===f.id?'selected':''))).join('')+'</div>'
+}
+function useDomain(i){if(S.field!==i)S.guided=null;S.field=i;save();go('home');toast('Thème sélectionné · '+fields[i].name)}
+let page,part;
+function go(to){
+ if(location.hash==='#'+to)route();else location.hash=to;
+}
+function route(){
+ stopAudio();clearMic();[page,part]=location.hash.slice(1).split('/');
+ if(!page)page='home';
+ if(page==='run'&&!run&&S.guided&&!S.guided.finished){
+  try{if(sessionStorage.getItem('ep-resume')==='yes'){const g=S.guided;run={...g,title:lessons[g.unit].title,parent:'home',type:'guided',errors:[]}}}catch{}
+ }
+ if(page!=='run')resetPractice();
+ let fn={home,path:pathView,lab:labs,library,settings,progress,backup:backupView,fields:domains,add:addView}[page];
+ if(!fn||!Object.hasOwn({home:1,path:1,lab:1,library:1,settings:1,progress:1,backup:1,fields:1,add:1},page))fn=practiceView;
+ let selected=page==='run'?run?.parent?.split('/')[0]:page;
+ if(!['home','path','progress','library','backup','settings','add'].includes(selected))selected='lab';
+ if(selected==='backup')selected='progress';if(selected==='add')selected='library';
+ $('nav').innerHTML=nav.map(([p,t,ico])=>`<a href="#${p}" ${p===selected?'aria-current="page"':''}>${ic(ico)}${t}</a>`).join('');
+ $('profile').innerHTML=link('settings','<b>'+levels[S.lv]+'</b>'+ic('down'),'level')+link('settings',(S.name?esc(Array.from(S.name)[0].toUpperCase()):ic('user'))+'<span class="sr">Mon profil</span>','avatar');
+ $('app').innerHTML=fn(part);if(page==='library')relist();if($('bank'))tokens();
+ document.title=($('app').querySelector('h1')?.textContent||'Accueil')+' · English Progress';window.scrollTo(0,0);$('app').focus({preventScroll:true})
+}
+function init(){
+ readState();window.addEventListener('hashchange',route);route();
+ if(window.speechSynthesis)window.speechSynthesis.addEventListener?.('voiceschanged',()=>{if($('voice'))$('voice').innerHTML=voiceOptions($('voice').value==='recorded'?S.voice:$('voice').value)});
+ window.addEventListener('pageshow',()=>{if(page==='home')route()});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&page==='home')route()});
+ if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{});
+}

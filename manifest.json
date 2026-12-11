@@ -1,1 +1,23 @@
-{"name": "English Progress", "short_name": "English", "start_url": "./", "display": "standalone", "background_color": "#f5f7fb", "theme_color": "#14243c", "icons": [{"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"}, {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}]}
+{
+  "name": "English Progress",
+  "short_name": "English",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f6f8f9",
+  "theme_color": "#f8f9f7",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "lang": "fr"
+}

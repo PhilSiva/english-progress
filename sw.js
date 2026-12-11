@@ -1,8 +1,13 @@
-const CACHE='ep-v8';
-const CORE=['./','./index.html','./words.js','./app.js','./manifest.json','./style.css','./icon.svg','./apple-touch-icon.png','./icon-192.png','./icon-512.png'];
+const CACHE='english-progress-12';
+const CORE=['./','./index.html','./words.js','./course.js?v=12','./tracks.js?v=12','./sounds.js?v=12','./engine.js?v=12','./app.js?v=12','./practice.js?v=12','./manifest.json','./style.css?v=12','./london.svg','./icon.svg','./apple-touch-icon.png','./icon-192.png','./icon-512.png','./DMSans_400Regular.ttf','./DMSans_700Bold.ttf'];
 const AUDIO=Array.from({length:36},(_,i)=>'./audio-v2/ep'+i+'.mp3');
-self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll([...CORE,...AUDIO])).then(()=>self.skipWaiting())));
-self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>/^ep-v/.test(k)&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
+self.addEventListener('install',e=>e.waitUntil((async()=>{
+ let c=await caches.open(CACHE);
+ await c.addAll(CORE.map(url=>new Request(url,{cache:'reload'})));
+ await Promise.allSettled(AUDIO.map(a=>c.add(a)));
+ await self.skipWaiting()
+})()));
+self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>(/^english-progress-\d+$/.test(k)||k==='ep-v8')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 async function media(request){
  const cache=await caches.open(CACHE);let response=await cache.match(request.url);
  if(!response){try{response=await fetch(request.url);if(response.ok&&response.status===200)await cache.put(request.url,response.clone())}catch{return Response.error()}}
@@ -14,4 +19,14 @@ async function media(request){
  if(start>=length||end<start)return new Response(null,{status:416,headers:{'Content-Range':'bytes */'+length}});
  return new Response(data.slice(start,end+1),{status:206,headers:{'Content-Type':'audio/mpeg','Content-Length':String(end-start+1),'Content-Range':'bytes '+start+'-'+end+'/'+length,'Accept-Ranges':'bytes'}});
 }
-self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin)return;if(/\/audio-v2\/ep\d+\.mp3$/.test(u.pathname)){e.respondWith(media(e.request));return}e.respondWith(fetch(e.request).catch(()=>caches.match(e.request).then(r=>r||(e.request.mode==='navigate'?caches.match('./index.html'):Response.error()))))});
+
+self.addEventListener('fetch',e=>{
+ let req=e.request;
+ if(req.method!=='GET'||!req.url.startsWith(self.registration.scope))return;
+ if(/\/audio-v2\/ep\d+\.mp3$/.test(new URL(req.url).pathname)){e.respondWith(media(req));return}
+ e.respondWith((async()=>{
+  let c=await caches.open(CACHE);
+  if(req.mode==='navigate'&&['','index.html'].includes(new URL(req.url).pathname.slice(new URL(self.registration.scope).pathname.length)))return (await c.match('./index.html'))||fetch(req);
+  return (await c.match(req))||fetch(req)
+ })());
+});
