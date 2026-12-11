@@ -1,4 +1,4 @@
-const CACHE='ep-v6';
+const CACHE='ep-v7';
 const CORE=['./','./index.html','./words.js','./app.js','./manifest.json','./style.css','./icon.svg','./apple-touch-icon.png','./icon-192.png','./icon-512.png'];
 const AUDIO=Array.from({length:36},(_,i)=>'./audio-v2/ep'+i+'.mp3');
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll([...CORE,...AUDIO])).then(()=>self.skipWaiting())));
