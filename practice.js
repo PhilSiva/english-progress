@@ -1,7 +1,7 @@
 "use strict";
 let run=null,reply='',spoken=false,shown=false,chosen=[],parts=[],question=null;
 function resetPractice(){run=null;resetItem()}
-function resetItem(){stopAudio();clearMic();reply='';spoken=false;shown=false;chosen=[];parts=[];question=null}
+function resetItem(){questionVersion++;if(run){run.aiTurn=null;run.pending=null}stopAudio();clearMic();reply='';spoken=false;shown=false;chosen=[];parts=[];question=null}
 function openRun(data){resetItem();run=data;try{sessionStorage.setItem('ep-resume',data.type==='guided'?'yes':'no')}catch{};go('run')}
 function drill(steps,title,parent='lab',type='free',extra={}){
  if(!steps.length)return toast('Aucune activité dans cette sélection.');
@@ -80,9 +80,9 @@ function talkSelect(i){
  let f=fields[limit(Number(i),fields.length,S.field)],job=page==='interview';
  return `<div class="narrow">${pageHead(job?'Entretien d’embauche':'Conversation','Choisis une situation. Tu peux changer de thème pour cet atelier.','lab','Ateliers')}
  <label>Domaine<select onchange="go('${page}/'+this.value)">${themes(f.id)}</select></label>
- <div class="panel pad stack">${tile(job?'bag':'chat',job?3:1)}<h2>${job?'Entretien · '+f.name:f.scene}</h2><p>${job?'Réponds à cinq questions, dont une sur ton domaine. Formule ta réponse, compare-la au modèle et évalue-toi.':'Joue une scène en trois échanges. Choisis ta réplique ou propose tes propres mots et compare-les à un exemple.'}</p>
- <small>Simulation guidée, sans interlocuteur en direct. Utilise des informations fictives. Tes réponses libres ne sont ni transmises ni notées automatiquement.</small>
- ${btn('startTalk('+f.id+','+job+')','Commencer la simulation'+ic('go'),'btn primary')}</div></div>`
+ <div class="panel pad stack">${tile(job?'bag':'chat',job?3:1)}<h2>${job?'Entretien · '+f.name:f.scene}</h2><p>${job?'Réponds à cinq questions, dont une sur ton domaine. Dicte ta réponse et reçois un conseil à chaque étape.':'Joue une scène en trois échanges. Réponds avec tes mots ou choisis une réplique.'}</p>
+ <small>Simulation guidée avec correction par règles. Utilise des informations fictives. Les réponses libres ne comptent pas dans la note.</small>
+ ${btn('startTalk('+f.id+','+job+')' ,'Commencer la simulation'+ic('go'),'btn primary')}</div><div class="panel pad">${voiceOption()}</div></div>`
 }
 function startTalk(fi,job){
  let f=fields[fi],lines=job?[jobSteps[0],jobSteps[1],f.job,jobSteps[2],jobSteps[3]]:f.turns;
@@ -91,7 +91,7 @@ function startTalk(fi,job){
 const code=()=>run.steps[run.at],qparts=()=>code().split(':'),end=()=>run.at===run.steps.length;
 function refresh(){ $('app').innerHTML=exercise();if($('bank'))tokens();window.scrollTo(0,0);$('app').focus({preventScroll:true}) }
 function soundHelp(){
- return '<div id="soundhelp" class="notice" hidden>Si la lecture ne démarre pas, télécharge les pistes dans Profil et audio ou essaie les 36 extraits de vocabulaire. '+link('listen','Ouvrir l’atelier Écoute')+'</div>'
+ return '<div id="soundhelp" class="notice" hidden>Touche le lecteur ou ouvre le MP3. Tu peux aussi télécharger les pistes dans Mon profil. '+link('listen','Ouvrir l’atelier Écoute')+'</div>'
 }
 function exercise(){
  if(end())return summary();
@@ -188,24 +188,19 @@ function finishAnswer(ok){
  $('answer').innerHTML=`<div class="notice ${ok?'good':'bad'}"><b>${ok?'Bonne réponse !':'Réponse attendue · '+esc(q.opts?.[0]||q.accept?.join(' / '))}</b>${q.why?'<p>'+esc(q.why)+'</p>':''}${q.model?'<p lang="en">'+esc(q.model)+'</p>'+fr(q.tr)+say(q.model):''}</div>${nextBtn('',"advance("+Number(ok)+")")}`;
  $('answer').scrollIntoView({block:'nearest'})
 }
-function speechBox(model,tr){
- return `<div class="stack"><div class="row wraprow">${btn('toggleMic()',ic('mic')+'M’enregistrer','btn').replace('<button','<button id="mic"')}<small>60 s max · audio temporaire sur l’appareil</small></div><div id="recording"></div>
- <textarea maxlength="1000" id="reply" aria-label="Ta réponse" placeholder="Ou écris ta réponse en anglais…" rows="3"></textarea>
- ${btn('compareAnswer()','Comparer au modèle','btn primary')}<small>Tu peux aussi répondre à voix haute sans micro.</small></div>
- <div id="model" hidden><div class="example"><small>Exemple de réponse</small><p lang="en">${esc(model)}</p>${fr(tr)}${say(model,'','Écouter le modèle')}</div><p>As-tu exprimé l’idée clairement ? Compare les mots employés et le rythme. D’autres réponses sont possibles.</p><div class="row wraprow">${btn('spokenNext(true)','J’ai répondu','btn primary')}${btn('spokenNext(false)','Passer')}</div></div>`
-}
-function compareAnswer(){if(rec?.state==='recording')rec.stop();$('model').hidden=false;$('model').scrollIntoView({block:'nearest'})}
 function spokenNext(practised){
+ stopDictation(true);
+ const playNext=practised&&run.history&&run.at+1<run.steps.length;
  if(practised)stat().talk++;
  if(run.history)run.history.push(practised?$('reply').value.trim()||'Réponse orale':'Question passée');
- advance(null)
+ advance(null);if(playNext)$('app').querySelector('.bubble button.audio')?.click()
 }
 function talkBody(){
  let [ask,tr,model,mt,wrong,tip]=run.lines[run.at],job=run.type==='job';
  let out=`${pill((job?'Recruteur':'Dialogue')+' · '+(run.at+1)+' / '+run.lines.length)}<div class="bubble"><h2 lang="en">${esc(ask)}</h2>${say(ask)}${fr(tr)}</div><p>${esc(job?wrong:tip)}</p>`;
- if(job)return out+speechBox(model,mt);
+ if(job||run.aiTurn)return out+speechBox(model,mt);
  let opts=[model,wrong];
- return out+`<div id="choices" class="choices">${shuffle([0,1]).map(i=>btn('dialogAnswer('+i+',this)',esc(opts[i]),'choice')).join('')}</div><details id="own"><summary>Répondre avec mes mots</summary>${speechBox(model,mt)}</details>`
+ return out+`<div id="choices" class="choices">${shuffle([0,1]).map(i=>btn('dialogAnswer('+i+',this)',esc(opts[i]),'choice')).join('')}</div><details id="own" open><summary>Répondre avec mes mots</summary>${speechBox(model,mt)}</details>`
 }
 function dialogAnswer(i,b){
  let [ask,tr,model,mt,wrong,tip]=run.lines[run.at];run.history.push(i?wrong:model);

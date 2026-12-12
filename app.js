@@ -48,7 +48,7 @@ function activity(){
  <div class="between metrics">${link('review',ic('repeat')+'<span><b>'+due().length+'</b> à revoir</span>','text')}${link('library/master',ic('star')+'<span><b>'+learned().length+'</b> acquis</span>','text')}</div></section>`
 }
 const studio=[
- ['listen','Écoute','Comprendre un message','head'],['dialog','Conversation','Dialogues guidés','chat'],['grammar','Grammaire','Règles et exercices','book'],['interview','Entretien','Simuler un recrutement','bag'],
+ ['listen','Écoute','Comprendre un message','head'],['dialog','Conversation','Parler et progresser','chat'],['grammar','Grammaire','Règles et exercices','book'],['interview','Entretien','Simuler un recrutement','bag'],
  ['sort','Phrases','Remettre les mots en ordre','pen'],['verbs','Verbes','76 verbes et leurs formes','cards'],['oral','Prononciation','Écouter et se réécouter','mic'],['dict','Dictée','Écrire ce que tu entends','head'],
  ['read','Lecture','Lire et comprendre','book'],['quiz','Quiz','Retrouver les bons mots','checklist'],['cards','Flashcards','Mémoriser avec des cartes','cards'],['review','Révisions','Retrouver tes difficultés','repeat']
 ];
@@ -98,7 +98,7 @@ function settings(){
  <label>Objectif par semaine<select name="goal">${[3,5,7].map(g=>opt(g,g+' jours',S.goal)).join('')}</select></label>
  <small>Changer de niveau ou de domaine relance la séance en cours. Les acquis restent enregistrés.</small>
  <label>Voix et prononciation<select id="voice" name="voice">${voiceOptions()}</select></label>
- <p>La lecture automatique combine les voix anglaises de ton appareil et les pistes intégrées. Les ajouts personnels utilisent la voix de ton appareil.</p>
+ <p>Le mode automatique privilégie les fichiers MP3. Tu peux aussi choisir une voix anglaise de ton appareil. Les textes personnels utilisent cette voix. Pour les messages et les questions, touche « Voix de l’appareil » sous le lecteur pour changer de voix.</p>
  <div class="row wraprow">${say('Hello, nice to meet you.','','Tester la voix')}${say('follow up on','ep0','Tester une fiche')}</div>
  <button class="btn primary">Enregistrer mes choix</button>
  <h2>Écoute hors connexion</h2><small>Les pistes de synthèse se chargent au fil des écoutes. Télécharge-les en une fois pour les garder dans ce navigateur, sous réserve d’espace disponible.</small>
@@ -113,9 +113,10 @@ function progress(){
  <div class="panel pad"><h2>Comment ça marche ?</h2><p>Une fiche réussie revient après 1, 3, 7, 14, 30 puis 60 jours. À partir de quatre réussites espacées, elle entre dans tes acquis. Une erreur la remet en révision.</p></div></div></div>`
 }
 function backupView(){
- return `<div class="narrow">${pageHead('Sauvegarde','Les progrès sont enregistrés dans ce navigateur. Un autre téléphone a son propre parcours.','progress','Mes progrès')}
+ return `<div class="narrow">${pageHead('Sauvegarde',window.epCloud?'Espace privé · compte connecté':'Tes progrès sont enregistrés dans ce navigateur. Chaque appareil a son propre parcours.','progress','Mes progrès')}
+ ${window.epCloud?window.epCloud.panel():'<section class="panel pad stack"><h2>Changer de téléphone</h2><p>Exporte ta progression puis ouvre English Progress sur ton autre téléphone. Dans Sauvegarde, importe la copie. Pour garder un fichier privé, utilise ton espace personnel dans Fichiers.</p></section>'}
  <section class="panel pad stack"><h2>Garder une copie</h2><p>Exporte tes données avant de changer d’appareil, d’effacer les données du navigateur ou de réinstaller l’application. Conserve le fichier JSON pour toi.</p>${btn('backup()',ic('save')+'Exporter mes données','btn primary')}<label>Importer une sauvegarde, y compris de la version précédente<input type="file" accept=".json,application/json" onchange="restore(this.files[0]);this.value=''"></label>
- <small>Les anciennes fiches et leurs révisions sont reprises. La première séance du nouveau parcours démarre au début. Les enregistrements au micro restent temporaires et ne sont pas inclus.</small></section></div>`
+ <small>Si tu importes une copie de l’ancienne version, tes fiches et tes révisions sont reprises. Les enregistrements au micro restent temporaires et ne sont pas inclus.</small></section></div>`
 }
 let libQuery='',libFilter='',libCat='',libMax=24;
 function toggleStar(id,el){
@@ -167,13 +168,13 @@ function route(){
  if(selected==='backup')selected='progress';if(selected==='add')selected='library';
  $('nav').innerHTML=nav.map(([p,t,ico])=>`<a href="#${p}" ${p===selected?'aria-current="page"':''}>${ic(ico)}${t}</a>`).join('');
  $('profile').innerHTML=link('settings','<b>'+levels[S.lv]+'</b>'+ic('down'),'level')+link('settings',(S.name?esc(Array.from(S.name)[0].toUpperCase()):ic('user'))+'<span class="sr">Mon profil</span>','avatar');
- $('app').innerHTML=fn(part);if(page==='library')relist();if($('bank'))tokens();
+ $('app').innerHTML=fn(part);if(page==='library')relist();window.epCloud?.paint();if($('bank'))tokens();
  document.title=($('app').querySelector('h1')?.textContent||'Accueil')+' · English Progress';window.scrollTo(0,0);$('app').focus({preventScroll:true})
 }
 function init(){
  readState();window.addEventListener('hashchange',route);route();
- if(window.speechSynthesis)window.speechSynthesis.addEventListener?.('voiceschanged',()=>{if($('voice'))$('voice').innerHTML=voiceOptions($('voice').value==='recorded'?S.voice:$('voice').value)});
+ if(window.speechSynthesis)window.speechSynthesis.addEventListener?.('voiceschanged',()=>{if($('voice'))$('voice').innerHTML=voiceOptions($('voice').value)});
  window.addEventListener('pageshow',()=>{if(page==='home')route()});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&page==='home')route()});
- if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{});
+ if(!window.epCloud&&'serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{});
 }

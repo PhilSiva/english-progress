@@ -7,7 +7,7 @@ function day(offset=0){let d=new Date();d.setDate(d.getDate()+offset);return [d.
 const limit=(v,n,d=0)=>Number.isInteger(v)&&v>=0&&v<n?v:d;
 let toastTimer;
 function toast(t){$('toast').textContent=t;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').textContent='',4500)}
-const key='english-progress-v2',oldKey='english-progress-v1';
+let key='english-progress-v2',oldKey='english-progress-v1';
 const badges=['Vocabulaire','Grammaire','Écoute','Écriture','Verbes','Dialogue','Lecture'];
 function clean(raw){
  if(!raw||!raw.records||typeof raw.records!=='object'||Array.isArray(raw.records)||!Array.isArray(raw.custom))throw Error('format');
@@ -55,7 +55,7 @@ function readState(){
 }
 function save(){
  if(stopSaving)return false;
- try{localStorage.setItem(key,JSON.stringify(S));return true}catch{$('warning').textContent='Le stockage est indisponible. Exporte ta progression avant de quitter.';return false}
+ try{localStorage.setItem(key,JSON.stringify(S));window.epCloud?.changed();return true}catch{$('warning').textContent='Le stockage est indisponible. Exporte ta progression avant de quitter.';return false}
 }
 function backup(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download='English-Progress-'+day()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
 async function restore(f){
@@ -64,7 +64,7 @@ async function restore(f){
   if(f.size>8000000)throw Error('size');
   let data=clean(JSON.parse(await f.text()));
   if(!confirm('Remplacer les données de ce navigateur par cette sauvegarde ('+Object.keys(data.records).length+' fiches travaillées) ?'))return;
-  localStorage.setItem(key,JSON.stringify(data));stopSaving=false;S=data;$('warning').textContent='';resetPractice();go('progress');toast('Sauvegarde restaurée.')
+  localStorage.setItem(key,JSON.stringify(data));stopSaving=false;S=data;window.epCloud?.changed();$('warning').textContent='';resetPractice();go('progress');toast('Sauvegarde restaurée.')
  }catch{toast('Import impossible. Vérifie le fichier JSON et l’espace disponible.')}
 }
 const all=()=>words.concat(S.custom),by=id=>words.find(w=>w.id===id)||S.custom.find(w=>w.id===id);
@@ -118,7 +118,7 @@ let player,serial=0,speech,rec,stream,recordUrl,recordTimer,micId=0;
 function voices(){return window.speechSynthesis?.getVoices().filter(v=>/^en[-_]|^en$/i.test(v.lang)).sort((a,b)=>rank(b)-rank(a))||[]}
 const rank=v=>(/premium|enhanced|natural|neural|siri/i.test(v.name)?12:0)+(v.localService?3:0)+(/en-US/i.test(v.lang)?1:0);
 function voiceOptions(sel=S.voice){
- let choices=[['recorded','Automatique · appareil et pistes intégrées'],['offline','Pistes intégrées · synthèse vocale'],['device','Meilleure voix anglaise disponible'],...voices().map(v=>[v.voiceURI,v.name+' · '+v.lang])];
+ let choices=[['recorded','Automatique · pistes en priorité'],['offline','Pistes intégrées · synthèse vocale'],['device','Meilleure voix anglaise disponible'],...voices().map(v=>[v.voiceURI,v.name+' · '+v.lang])];
  return choices.map(([v,t])=>`<option value="${esc(v)}" ${v===sel?'selected':''}>${esc(t)}</option>`).join('')
 }
 const clipsCache='ep-clips-v1',packs=new Map();
@@ -142,67 +142,96 @@ async function downloadAudio(el){
   el.textContent='Pistes enregistrées sur cet appareil';toast('Pistes disponibles hors connexion.')
  }catch{el.disabled=false;el.textContent=original;toast('Vérifie ta connexion et ton espace libre, puis relance le téléchargement.')}
 }
-let audioUrl;
+const directFiles=new Map([["0-14959-42858",0],["0-74343-33767",1],["0-124479-33140",2],["0-176183-28595",3],["0-217699-27184",4],["0-263133-35961",5],["0-315463-33610",6],["0-367323-34080",7],["0-419340-32200",8],["1-21698-45209",9],["1-86725-41760",10],["1-143130-40977",11],["1-198596-43171",12],["1-270362-48343",13],["1-338836-40036",14],["1-392734-46933",15],["2-0-44738",16],["2-59697-37999",17],["2-115946-52732",18],["2-193825-45836",19],["2-263397-48657",20],["2-333752-45052",21],["2-392822-50381",22],["3-22012-48657",23],["3-92994-46462",24],["3-161625-57120",25],["3-241070-58374",26],["3-323023-56807",27],["3-402782-48657",28],["4-24206-61979",29],["8-21698-16996",30],["8-63684-15899",31],["8-106454-18407",32],["8-162546-17467",33],["4-194032-16369",34],["4-105846-17623",35],["4-138741-11354",36],["4-162860-17310",37],["4-326555-21228",38],["4-234294-14489",39],["4-261704-14959",40],["4-296010-10884",41],["5-15272-18720",42],["4-376534-18407",43],["4-404571-13862",44],["4-429944-17467",45],["5-140584-18877",46],["5-64624-12608",47],["5-88429-13391",48],["5-111920-15899",49],["5-282981-22482",50],["5-181316-20915",51],["5-217190-11667",52],["5-246324-19974",53],["5-417855-19974",54],["5-332490-13862",55],["5-359900-13862",56],["5-388721-15429",57],["6-95396-23109",58],["6-0-16996",59],["6-35560-11511",60],["6-60149-14959",61],["6-233090-22169",62],["6-140987-15899",63],["6-170434-18250",64],["6-201135-15429",65],["6-367337-19034",66],["6-277584-21071",67],["6-314711-18094",68],["6-345883-11197",69],["7-59052-21071",70],["6-412928-18877",71],["7-0-14332",72],["7-26156-15429",73],["7-194396-20758",74],["7-104643-14959",75],["7-133464-14489",76],["7-163695-12921",77],["7-315947-20915",78],["7-238576-14018",79],["7-262694-14959",80],["7-289164-14175",81],["7-429192-18564",82],["7-359971-10884",83],["7-383463-13391",84],["7-406484-12608",85],["0-0-14959",86]]);
+function mp3Source(text,id){
+ if(recorded(id))return './audio-v2/'+id+'.mp3';
+ let loc=clipMap.get(text),num=loc&&directFiles.get(loc.join('-'));
+ if(num!==undefined)return './ep-voice-'+num+'.mp3';
+ if(loc&&navigator.serviceWorker?.controller&&location.hostname==='philsiva.github.io')return './ep-clip-'+loc.join('-')+'.mp3';
+ return ''
+}
+let audioUrl,playBox,audioTimer;
 function stopAudio(){
- serial++;
- if(player){player.pause();player.remove();player=null}
+ serial++;clearTimeout(audioTimer);
+ if(player){player.onplaying=player.onended=player.onerror=player.onpause=null;player.pause();player.removeAttribute('src');player.load();player.remove();player=null}
+ if(playBox){playBox.remove();playBox=null}
  if(audioUrl){URL.revokeObjectURL(audioUrl);audioUrl=null}
- if(speech&&window.speechSynthesis)window.speechSynthesis.cancel();
- speech=null;document.querySelectorAll('.playing').forEach(el=>el.classList.remove('playing'));
+ if(speech&&window.speechSynthesis){speech.onend=speech.onerror=null;window.speechSynthesis.cancel()}
+ speech=null;document.querySelectorAll('.playing').forEach(el=>el.classList.remove('playing'))
 }
 const recorded=id=>/^ep([0-9]|[12]\d|3[0-5])$/.test(id);
-function speak(btn,rate=1){
- let id=btn.dataset.id,text=btn.dataset.text||by(id)?.term;
+function speak(btn,rate=1,force=''){
+ const id=btn.dataset.id,text=btn.dataset.text||by(id)?.term;
  if(!text)return;
- document.querySelectorAll('#recording audio').forEach(el=>el.pause());
  if(rec?.state==='recording'){toast('Arrête d’abord ton enregistrement.');return}
- let was=btn.classList.contains('playing');stopAudio();if(was)return;
- let voice=$('voice')?.value||S.voice,token=serial;
- btn.classList.add('playing');let end=()=>{if(token===serial)btn.classList.remove('playing')};
- let fail=()=>{if(token!==serial)return;end();
-   if($('soundhelp'))$('soundhelp').hidden=false;
-   toast('Vérifie la connexion ou choisis une autre voix dans Profil et audio.')};
- let triedBuilt=false,triedDevice=false;
- function device(){
-  if(token!==serial)return;
-  if(triedDevice||!window.speechSynthesis){if(!triedBuilt)builtin();else fail();return}
-  triedDevice=true;
-  function fallback(){if(token===serial){if(!triedBuilt)builtin();else fail()}}
-  try{
-   let vs=voices(),u=speech=new SpeechSynthesisUtterance(text),v=vs.find(x=>x.voiceURI===voice)||vs[0];
-   if(v)u.voice=v;u.lang=v?.lang||'en-US';u.rate=rate*.94;u.onend=end;u.onerror=fallback;
-   let started=false;u.onstart=()=>{started=true};
-   window.speechSynthesis.resume();window.speechSynthesis.speak(u);
-   setTimeout(()=>{if(token===serial&&!started&&!triedBuilt&&btn.classList.contains('playing')){u.onerror=null;u.onend=null;window.speechSynthesis.cancel();builtin()}},3500);
-  }catch{fallback()}
+ if(typeof stopDictation==='function')stopDictation(true);
+ document.querySelectorAll('#recording audio').forEach(el=>el.pause());
+ const was=btn.classList.contains('playing');stopAudio();if(was&&!force)return;
+ const voice=force||$('voice')?.value||S.voice,token=serial,loc=clipMap.get(text),file=mp3Source(text,id);
+ let hasTrack=!!(loc||file),canSpeak=!!(window.speechSynthesis&&window.SpeechSynthesisUtterance);
+ const box=playBox=document.createElement('div');box.className='audio-box';
+ const anchor=btn.parentNode.classList.contains('row')?btn.parentNode:btn;anchor.after(box);
+ const status=document.createElement('small');status.setAttribute('role','status');box.append(status);
+ const valid=()=>token===serial&&btn.isConnected;
+ const message=s=>{if(valid())status.textContent=s};
+ const end=()=>{if(token===serial){clearTimeout(audioTimer);btn.classList.remove('playing')}};
+ const also=(label,type)=>{let b=document.createElement('button');b.type='button';b.className='text';b.textContent=label;b.onclick=()=>speak(btn,rate,type);box.append(b)};
+ function hint(url){
+  if(!url)return;
+  const a=document.createElement('a');a.href=url;a.rel='noopener';a.target='_blank';a.className='text';a.textContent='Ouvrir le MP3';box.append(a)
  }
- async function builtin(){
-  if(token!==serial||triedBuilt)return;
-  triedBuilt=true;
-  try{
-   let url;
-   if(recorded(id))url='./audio-v2/'+id+'.mp3';
-   else{
-    const loc=clipMap.get(text);if(!loc){device();return}
-    const [i,from,size]=loc,buf=packs.get(i)||await loadPack(i);if(token!==serial)return;
-    url=audioUrl=URL.createObjectURL(new Blob([new Uint8Array(buf,from,size)],{type:'audio/mpeg'}))
-   }
-   let p=player=new Audio(url);p.playbackRate=rate;p.onended=end;
-   try{await p.play()}catch(e){
-    if(token!==serial)return;
-    if(e.name==='NotAllowedError'){
-     end();p.controls=true;p.setAttribute('aria-label','Lecture manuelle');p.className='manualAudio';btn.after(p);
-     toast('Utilise le lecteur affiché pour lancer le son.');return
-    }
-    device()
-   }
-  }catch{device()}
+ const error=msg=>{if(!valid())return;end();message(msg);if($('soundhelp'))$('soundhelp').hidden=false};
+ btn.classList.add('playing');
+ let usingFile=hasTrack&&((!force&&file.startsWith('./ep-voice-')&&text!=='Hello, nice to meet you.')||voice==='offline'||voice==='recorded'||!canSpeak);
+ function native(url){
+  if(!valid())return;
+  let p=player=document.createElement('audio');p.controls=true;p.preload='auto';p.setAttribute('playsinline','');p.setAttribute('aria-label','Lecteur du message');p.className='manualAudio';box.prepend(p);
+  message('Chargement du son…');
+  let retry=()=>error('Touche ▶ dans le lecteur. Si le son reste coupé, augmente le volume multimédia ou ouvre le MP3.');
+  p.onplaying=()=>{if(!valid())return;clearTimeout(audioTimer);btn.classList.add('playing');message(rate<1?'Lecture ralentie':'Lecture en cours')};
+  p.onpause=()=>{end();message('Lecture en pause')};
+  p.onended=()=>{end();message('Lecture terminée')};
+  p.onerror=()=>{if(!valid())return;if(loc&&url===file){p.onerror=p.onpause=null;p.remove();player=null;packed()}else error('Piste indisponible. Vérifie la connexion ou choisis une autre voix.')};
+  p.src=url;p.defaultPlaybackRate=rate;p.playbackRate=rate;
+  // Start on the original tap. No fetch, timer or speech callback precedes play for direct MP3s.
+  audioTimer=setTimeout(()=>{if(p===player&&p.currentTime===0)retry()},6500);
+  try{p.play()?.catch(e=>{if(player===p&&e.name!=='AbortError'&&e.name!=='NotSupportedError')retry()})}catch{retry()}
  }
- if(voice==='offline'||(voice==='recorded'&&(recorded(id)||!voices().length))||!window.speechSynthesis)builtin();
- else device()
+ async function packed(){
+  if(!loc)return error('Aucune piste pour cette phrase.');
+  try{
+   clearTimeout(audioTimer);message('Préparation de la piste…');
+   const [i,from,size]=loc,buf=packs.get(i)||await loadPack(i);
+   if(!valid())return;
+   const url=audioUrl=URL.createObjectURL(new Blob([new Uint8Array(buf,from,size)],{type:'audio/mpeg'}));native(url);
+   if(!file)hint(url)
+  }catch{error('Le fichier est indisponible. Vérifie la connexion ou télécharge les pistes dans Mon profil.')}
+ }
+ if(usingFile){
+  if(file){native(file);hint(file)}else packed();
+  if(canSpeak)also('Voix de l’appareil','device');return
+ }
+ if(hasTrack){also('Lire la piste MP3','offline');if(file)hint(file)}
+ if(!canSpeak){error('Aucune voix disponible pour ce texte.');return}
+ let u;
+ function speechError(){
+  if(!valid()||speech!==u)return;
+  if(hasTrack){speak(btn,rate,'offline');return}
+  error('Voix indisponible pour ce texte. Essaie une autre voix anglaise dans Mon profil.')
+ }
+ try{
+  let vs=voices(),v=vs.find(x=>x.voiceURI===voice)||vs[0];
+  u=speech=new SpeechSynthesisUtterance(text);
+  if(v)u.voice=v;u.lang=v?.lang||'en-US';u.rate=rate*.94;
+  message('Préparation de la voix…');
+  u.onstart=()=>{if(valid()){clearTimeout(audioTimer);message('Voix de l’appareil')}};
+  u.onend=()=>{if(valid()){end();message('Lecture terminée')}};u.onerror=speechError;
+  audioTimer=setTimeout(speechError,3500);
+  window.speechSynthesis.resume();window.speechSynthesis.speak(u)
+ }catch{if(!u)speech=null;if(hasTrack)speak(btn,rate,'offline');else error('La voix de l’appareil ne répond pas.')}
 }
-
 function clearMic(){
+ if(typeof stopDictation==="function")stopDictation(true);
  micId++;clearTimeout(recordTimer);
  if(rec?.state==='recording')rec.stop();
  stream?.getTracks().forEach(t=>t.stop());stream=null;rec=null;
@@ -227,5 +256,5 @@ async function toggleMic(){
   r.start();btn.innerHTML=ic('stop')+'Arrêter';btn.classList.add('danger');recordTimer=setTimeout(()=>{if(r.state==='recording')r.stop()},60000)
  }catch{clearMic();box.textContent='Micro indisponible. Tu peux répondre à voix haute sans enregistrer ou utiliser le clavier.'}finally{btn.disabled=false}
 }
-document.addEventListener('visibilitychange',()=>{if(document.hidden){stopAudio();if(rec?.state==='recording')rec.stop()}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){stopAudio();stopDictation(true);if(rec?.state==='recording')rec.stop()}});
 window.addEventListener('pagehide',()=>{clearMic();stopAudio()});
