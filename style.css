@@ -294,3 +294,13 @@ nav a{font-size:.755rem}
 #voiceOption textarea{width:100%;font-size:1rem}
 #voiceOption .row,#audioOnly .row{margin-top:12px}
 @media(max-width:480px){.voiceEntry .btn{width:100%}.audio-box,.coach{padding:12px}#model>.row .btn{width:100%}}
+
+.voicePanel{width:100%;border-top:1px solid var(--line);padding-top:20px;scroll-margin-top:85px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.voicePanel h2,.voicePanel p,.voicePanel .audio-box{margin:0}
+.voicePanel p{font-weight:700;font-size:1.14rem}
+.voicePanel select{max-width:100%;text-overflow:ellipsis}
+.voicePanel .row{gap:8px}
+.audio-box small{flex-basis:100%;overflow-wrap:anywhere}
+.audio-box .text{min-height:42px;white-space:normal;text-align:left}
+.vtable .audio-box{margin:0;border-radius:0}
+@media(max-width:480px){.voicePanel .row .btn{flex:1 1 auto;padding-inline:10px}.audio-box{gap:4px 14px}}

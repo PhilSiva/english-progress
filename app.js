@@ -97,11 +97,16 @@ function settings(){
  <label>Domaine de pratique<select name="field">${themes()}</select></label>
  <label>Objectif par semaine<select name="goal">${[3,5,7].map(g=>opt(g,g+' jours',S.goal)).join('')}</select></label>
  <small>Changer de niveau ou de domaine relance la séance en cours. Les acquis restent enregistrés.</small>
- <label>Voix et prononciation<select id="voice" name="voice">${voiceOptions()}</select></label>
- <p>Le mode automatique privilégie les fichiers MP3. Tu peux aussi choisir une voix anglaise de ton appareil. Les textes personnels utilisent cette voix. Pour les messages et les questions, touche « Voix de l’appareil » sous le lecteur pour changer de voix.</p>
- <div class="row wraprow">${say('Hello, nice to meet you.','','Tester la voix')}${say('follow up on','ep0','Tester une fiche')}</div>
+ <section class="voicePanel" id="audioPrefs">
+ <h2>Voix et prononciation</h2>
+ <label>Voix de lecture<select id="voice" name="voice" onchange="stopAudio()">${voiceOptions()}</select></label>
+ <small>Sur iPhone, commence par « Voix claire ». Les ${clipMap.size} extraits en anglais américain fonctionnent sans les voix du téléphone. Les textes personnels utilisent la voix de l’appareil.</small>
+ <p lang="en">Hello, nice to meet you.</p>
+ <div class="row wraprow">${say('Hello, nice to meet you.','','Tester la voix')}${say('Hello, nice to meet you.','','Au ralenti',.78)}</div>
+ <small>Pour comparer, choisis une autre voix dans la liste et relance le test. Si tu n’entends rien, reviens à « Voix claire ».</small>
+ </section>
  <button class="btn primary">Enregistrer mes choix</button>
- <h2>Écoute hors connexion</h2><small>Les pistes de synthèse se chargent au fil des écoutes. Télécharge-les en une fois pour les garder dans ce navigateur, sous réserve d’espace disponible.</small>
+ <h2>Écoute hors connexion</h2><small>Les nouvelles pistes se chargent à la demande. Pour les écouter sans Internet, télécharge la voix claire une fois sur cet appareil, même si tu avais déjà enregistré l’ancienne voix.</small>
  ${btn('downloadAudio(this)',ic('save')+'Télécharger les pistes · '+audioSize()+' Mo')}</form>${link('backup','Sauvegarde et confidentialité '+ic('go'))}</div>`
 }
 function progress(){
@@ -169,7 +174,8 @@ function route(){
  $('nav').innerHTML=nav.map(([p,t,ico])=>`<a href="#${p}" ${p===selected?'aria-current="page"':''}>${ic(ico)}${t}</a>`).join('');
  $('profile').innerHTML=link('settings','<b>'+levels[S.lv]+'</b>'+ic('down'),'level')+link('settings',(S.name?esc(Array.from(S.name)[0].toUpperCase()):ic('user'))+'<span class="sr">Mon profil</span>','avatar');
  $('app').innerHTML=fn(part);if(page==='library')relist();window.epCloud?.paint();if($('bank'))tokens();
- document.title=($('app').querySelector('h1')?.textContent||'Accueil')+' · English Progress';window.scrollTo(0,0);$('app').focus({preventScroll:true})
+ document.title=($('app').querySelector('h1')?.textContent||'Accueil')+' · English Progress';window.scrollTo(0,0);$('app').focus({preventScroll:true});
+ if(page==='settings'&&part==='audio')$('audioPrefs')?.scrollIntoView()
 }
 function init(){
  readState();window.addEventListener('hashchange',route);route();

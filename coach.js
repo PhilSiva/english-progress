@@ -48,7 +48,7 @@ function dictate(){
  dictStatus('Autorise le micro et la reconnaissance vocale si ton navigateur le demande.');
  state.silent=setTimeout(()=>{if(active()&&!captured){stopDictation(true);dictStatus('La dictée ne répond pas. '+keyboardHelp)}},11500);
  state.max=setTimeout(()=>{if(active())stopDictation()},60000);
- try{api.start()}catch{finish('La dictée est indisponible. '+keyboardHelp)}
+ try{audioMode('auto');api.start()}catch{finish('La dictée est indisponible. '+keyboardHelp)}
 }
 function invalidate(){
  questionVersion++;

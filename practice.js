@@ -44,7 +44,7 @@ function verbGame(){
 }
 function activeWords(lv){return all().filter(w=>w.lv===undefined||w.lv===lv&&(w.field===undefined||w.field===S.field))}
 function group(type,lv,mode){
- let pool=mode==='audio'?words.filter(w=>recorded(w.id)):mode==='theme'?words.filter(w=>w.field===S.field):mode==='all'?all():activeWords(lv);
+ let pool=mode==='audio'?words.filter(w=>clipMap.has(w.term)):mode==='theme'?words.filter(w=>w.field===S.field):mode==='all'?all():activeWords(lv);
  if(type==='sort')pool=pool.filter(w=>w.example.split(/\s+/).length<=22);
  drill(shuffle(pool).slice(0,10).map(w=>(type==='quiz'||mode==='audio'?'word':type==='cards'?'card':type)+':'+w.id),mode==='audio'?'Écoute des mots':studio.find(s=>s[0]===type)[1],type,mode==='audio'?'audio':'free')
 }
@@ -54,7 +54,7 @@ function studioView(i){
  let tabs=`<div class="tabs">${levels.map((s,j)=>link(kind+'/'+j,s,lv===j?'on':'')).join('')}</div>`;
  if(['listen','grammar','read'].includes(kind)){
   let tag=kind==='grammar'?'gap':kind;
-  return header+tabs+`<div class="panel list">${track(lv).map(l=>rowButton('single('+l.id+')',ico,l.id%6,kind==='grammar'?l.topic:l.title,kind==='grammar'?l.title:kind==='read'?'Texte et question':'Audio et question')).join('')}</div>`+(kind==='listen'?`<div class="panel pad"><h2>Écoute des mots</h2><p>10 extraits parmi 36 enregistrements intégrés, même sans voix de synthèse.</p>${btn("group('listen',0,'audio')",'Écouter les mots','btn primary')}</div>`:'')
+  return header+tabs+`<div class="panel list">${track(lv).map(l=>rowButton('single('+l.id+')',ico,l.id%6,kind==='grammar'?l.topic:l.title,kind==='grammar'?l.title:kind==='read'?'Texte et question':'Audio et question')).join('')}</div>`+(kind==='listen'?`<div class="panel pad"><h2>Écoute des mots</h2><p>10 extraits parmi ${words.filter(w=>clipMap.has(w.term)).length} mots et expressions.</p>${btn("group('listen',0,'audio')",'Écouter les mots','btn primary')}</div>`:'')
  }
  return header+tabs+`<div class="panel list">${rowButton("group('"+kind+"',"+lv+",'level')",ico,1,'Sélection '+levels[lv],activeWords(lv).length+' fiches disponibles · 10 au maximum') }${rowButton("group('"+kind+"',"+lv+",'theme')",'bag',3,fields[S.field].name,'Tous niveaux · 10 fiches au maximum')}${rowButton("group('"+kind+"',"+lv+",'all')",'cards',2,'Toute la bibliothèque','10 fiches au hasard')}</div>`
 }
@@ -135,7 +135,7 @@ function makeQuestion(kind,id,n){
  if(kind==='read')l=reading[id];
  if(kind==='listen'||kind==='read')return {label:kind==='listen'?'Écoute':'Lecture',ask:l.prompt,opts:l.opts,model:l.text,tr:l.trans,before:kind==='read'?`<div class="example" lang="en">${esc(l.text)}</div>`:`<div class="row wraprow">${say(l.text,'','Écouter le message')}${say(l.text,'','Au ralenti',.78)}</div>${fold('Afficher le texte',esc(l.text))}`};
  if(kind==='word'){
-  let audio=run.type==='audio',candidates=shuffle(words.filter(a=>a.id!==w.id&&(audio?recorded(a.id):a.lv===w.lv)));
+  let audio=run.type==='audio',candidates=shuffle(words.filter(a=>a.id!==w.id&&(audio?clipMap.has(a.term):a.lv===w.lv)));
   if(candidates.length<3)candidates=shuffle(words.filter(a=>a.id!==id));
   let opts=[w.term,...candidates.filter(x=>norm(x.term)!==norm(w.term)).slice(0,3).map(x=>x.term)];
   return {label:audio?'Écoute':'Vocabulaire',ask:audio?'Quel mot ou groupe de mots entends-tu ?':w.definitionFr||w.definition,opts,why:w.definition,model:w.example,tr:w.exampleFr,wid:w.id,before:audio?say(w.term,w.id,'Écouter l’extrait'):''}
