@@ -11,7 +11,7 @@ let key='english-progress-v2',oldKey='english-progress-v1';
 const badges=['Vocabulaire','Grammaire','Écoute','Écriture','Verbes','Dialogue','Lecture'];
 function clean(raw){
  if(!raw||!raw.records||typeof raw.records!=='object'||Array.isArray(raw.records)||!Array.isArray(raw.custom))throw Error('format');
- let s={version:2,custom:[],records:{},lv:limit(raw.lv,5,Object.keys(raw.records).length?2:0),field:limit(raw.field,fields.length),name:typeof raw.name==='string'?raw.name.slice(0,25):'',goal:[3,5,7].includes(raw.goal)?raw.goal:5,done:{},tests:{},stars:[],log:{},mistakes:{},guided:null,voice:typeof raw.voice==='string'?raw.voice:'recorded',placed:!!raw.placed};
+ let s={version:2,custom:[],records:{},lv:limit(raw.lv,levels.length,Object.keys(raw.records).length?2:0),field:limit(raw.field,fields.length),name:typeof raw.name==='string'?raw.name.slice(0,25):'',goal:[3,5,7].includes(raw.goal)?raw.goal:5,done:{},tests:{},stars:[],log:{},mistakes:{},guided:null,voice:typeof raw.voice==='string'?raw.voice:'recorded',placed:!!raw.placed};
  let ids=new Set(words.map(x=>x.id));
  for(let c of raw.custom){
   if(!c||!/^u\d{1,18}$/.test(c.id)||ids.has(c.id)||!['term','definition','example'].every(k=>typeof c[k]==='string'&&c[k].trim()))throw Error('custom');
@@ -32,16 +32,27 @@ function clean(raw){
   for(let b of badges){let pair=v.scores?.[b];if(pair&&limit(pair[0],1e7,-1)>=0&&limit(pair[1],1e7,-1)>=pair[0])data.scores[b]=[pair[0],pair[1]]}
  }
  for(let k of Object.keys(raw.mistakes||{}))if(validCode(k))s.mistakes[k]=true;
- let g=raw.guided;
- if(g&&Array.isArray(g.steps)&&g.steps.length>0&&g.steps.length<40&&g.steps.every(validCode)&&limit(g.unit,30,-1)>=0&&limit(g.round,3,-1)>=0&&limit(g.at,g.steps.length+1,-1)>=0){
-  s.guided={steps:g.steps,at:g.at,unit:g.unit,round:g.round,date:String(g.date),results:Array.isArray(g.results)?g.results.filter(x=>[0,1,null].includes(x)).slice(0,g.at):[],finished:!!g.finished}
+ function parseGuided(g){
+ if(g&&Array.isArray(g.steps)&&g.steps.length>0&&g.steps.length<40&&g.steps.every(validCode)&&limit(g.unit,lessons.length,-1)>=0&&limit(g.round,3,-1)>=0&&limit(g.at,g.steps.length+1,-1)>=0){
+  const result={steps:g.steps,at:g.at,unit:g.unit,round:g.round,date:String(g.date),results:Array.isArray(g.results)?g.results.filter(x=>[0,1,null].includes(x)).slice(0,g.at):[],finished:!!g.finished}
+  if(typeof g.attemptId==='string'&&/^[a-f0-9]{32}$/.test(g.attemptId))result.attemptId=g.attemptId;
+  const today=readDayPlan(g.jour,result);
+  if(today)result.jour=today;
+  const c=g.checked;
+  if(c&&c.at===g.at&&c.code===g.steps[g.at]&&typeof c.ok==='boolean'&&badges.includes(c.label))result.checked={at:c.at,code:c.code,ok:c.ok,label:c.label};
+  if(Array.isArray(g.errors))result.errors=g.errors.filter(x=>x&&validCode(x.code)).slice(0,40).map(x=>({code:x.code,prompt:String(x.prompt||''),correct:String(x.correct||''),why:String(x.why||'')}));
+  return result
  }
+ return null
+ }
+ s.guided=parseGuided(raw.guided);
+ cleanExtras(s,raw,validCode,parseGuided);
  return s;
  function validCode(c){
-  if(typeof c!=='string')return false;
+  if(typeof c!=='string'||!/^[a-z]+:[a-zA-Z0-9_]+(?::[0-2])?$/.test(c))return false;
   let [type,id,a]=c.split(':');
-  if(['card','word','dict','sort','oral'].includes(type))return ids.has(id);
-  if(['listen','read','say','gap','rule'].includes(type))return /^\d+$/.test(id)&&!!lessons[id]&&(type!=='gap'||/^[012]$/.test(a));
+  if(['card','word','dict','sort','oral'].includes(type))return ids.has(id)&&a===undefined;
+  if(['listen','read','say','gap','rule'].includes(type))return /^\d+$/.test(id)&&!!lessons[id]&&(type==='gap'?/^[012]$/.test(a):a===undefined);
   return type==='verb'&&/^\d+$/.test(id)&&!!verbs[id]&&/^[12]$/.test(a)
  }
 }
@@ -55,17 +66,31 @@ function readState(){
 }
 function save(){
  if(stopSaving)return false;
- try{localStorage.setItem(key,JSON.stringify(S));window.epCloud?.changed();return true}catch{$('warning').textContent='Le stockage est indisponible. Exporte ta progression avant de quitter.';return false}
+ try{saveSafetyCopy('daily')}catch{if($('warning'))$('warning').textContent='Copie de secours indisponible. Pense à exporter tes données.'}
+ try{
+  if(!progressSync.canSave())return false;
+  const stored=JSON.stringify(S);
+  localStorage.setItem(key,stored);
+  progressSync.changed(stored);
+  window.epCloud?.changed();return true
+ }catch{$('warning').textContent='Le stockage est indisponible. Exporte ta progression avant de quitter.';return false}
 }
 function backup(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download='English-Progress-'+day()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
-async function restore(f){
+async function restore(f,merge=false){
  if(!f)return;
  try{
   if(f.size>8000000)throw Error('size');
   let data=clean(JSON.parse(await f.text()));
-  if(!confirm('Remplacer les données de ce navigateur par cette sauvegarde ('+Object.keys(data.records).length+' fiches travaillées) ?'))return;
-  localStorage.setItem(key,JSON.stringify(data));stopSaving=false;S=data;window.epCloud?.changed();$('warning').textContent='';resetPractice();go('progress');toast('Sauvegarde restaurée.')
- }catch{toast('Import impossible. Vérifie le fichier JSON et l’espace disponible.')}
+  if(merge){
+   if(stopSaving)return toast('Données locales inaccessibles. Fusion suspendue.');
+   data=combineBackup(S,data);
+   if(!confirm('Fusionner ces deux copies du même profil ? Les préférences et la séance de cet appareil restent prioritaires.'))return
+  }else if(!confirm('Remplacer les données de ce navigateur par cette sauvegarde ('+Object.keys(data.records).length+' fiches travaillées) ?'))return;
+  saveSafetyCopy('before-import');
+  const stored=JSON.stringify(data);
+  progressSync.beforeRestore();
+  localStorage.setItem(key,stored);stopSaving=false;S=data;progressSync.changed(stored);window.epCloud?.changed();$('warning').textContent='';resetPractice();go('progress');toast('Sauvegarde restaurée.')
+ }catch(e){if(e.message==='conflict')return toast('Deux fiches différentes ont le même identifiant. Aucune donnée modifiée.');toast('Import impossible. Vérifie le fichier JSON et l’espace disponible.')}
 }
 const all=()=>words.concat(S.custom),by=id=>words.find(w=>w.id===id)||S.custom.find(w=>w.id===id);
 const learned=()=>all().filter(w=>S.records[w.id]?.stage>=4);
@@ -79,7 +104,7 @@ function nextLesson(lv=S.lv){
 const stat=()=>S.log[day()]??={sessions:0,talk:0,scores:{}};
 function recordResult(code,label,ok){
  let row=stat().scores[label]??=[0,0];row[0]+=Number(ok);row[1]++;
- if(ok)delete S.mistakes[code];else S.mistakes[code]=true;
+ if(ok)delete S.mistakes[code];else {S.mistakes[code]=true;S.journal[code]={count:(S.journal[code]?.count||0)+1,label,date:day()}}
 }
 function rate(id,ok,practice=false){
  let prev=S.records[id],stage=ok?Math.min(6,(prev?.stage||0)+1):0;
@@ -88,14 +113,19 @@ function rate(id,ok,practice=false){
  S.records[id]={stage,due:Date.now()+(ok?[0,1,3,7,14,30,60][stage]*86400000:60000),last:day()};
 }
 const relevant=()=>all().filter(w=>w.lv===undefined||w.lv<=S.lv&&(w.field==null||w.field===S.field));
-function plan(l,round){
+function plan(l,round,personal=false,candidates=sortedMistakes()){
  const lv=l.lv;
  const reviews=due().slice(0,4).map(w=>w.id),theme=words.filter(w=>w.field===S.field&&w.lv<=lv).sort((a,b)=>b.lv-a.lv);
  const unseen=a=>a.filter(w=>!S.records[w.id]);
- let add=unseen(theme)[0]||shuffle(theme)[0],pool=unseen(all().filter(w=>w.lv===undefined||w.lv<=lv&&(w.field==null||w.field===S.field))).filter(w=>w.unit==null&&w.id!==add?.id).sort((a,b)=>(b.lv??lv)-(a.lv??lv));
+ const add=unseen(theme)[0]||(personal?theme[Number(day().replaceAll('-',''))%theme.length]:shuffle(theme)[0]);
+ const pool=unseen(all().filter(w=>w.lv===undefined||w.lv<=lv&&(w.field==null||w.field===S.field))).filter(w=>w.unit==null&&w.id!==add?.id).sort((a,b)=>(b.lv??lv)-(a.lv??lv));
  let used=[...new Set([...reviews,...l.gaps.slice(0,2).map(g=>g.wid),add?.id,...pool.slice(0,round?2:1).map(w=>w.id)].filter(Boolean))];
  let examples=l.gaps.map(g=>g.wid), steps=used.map(id=>'card:'+id);
- if(round!==0)steps.push(...shuffle(Object.keys(S.mistakes)).filter(c=>{let [t,id]=c.split(':');return !['card','rule','say','oral'].includes(t)&&(by(id)?.lv??lessons[id]?.lv??lv)<=lv}).slice(0,2));
+ const retries=candidates.filter(c=>{
+  const topic=exerciseTopic(c);
+  return topic&&(topic.lv??lv)<=lv
+ });
+ steps.push(...retries.slice(0,2));
  if(round===0)steps.push('rule:'+l.id,'gap:'+l.id+':0','sort:'+examples[1],'listen:'+l.id,'say:'+l.id);
  else{
   let idx=(l.id%6+lv*12)%verbs.length;
@@ -111,7 +141,8 @@ function finishLesson(g){
 }
 function saveProfile(e){
  e.preventDefault();let f=new FormData(e.target),lv=Number(f.get('level')),fi=Number(f.get('field'));
- if(S.lv!==lv||S.field!==fi)S.guided=null;
+ if(S.lv!==lv||S.field!==fi)pauseGuided();
+ S.dark=f.get('dark')==='on';
  S.name=String(f.get('name')).trim().slice(0,25);S.lv=lv;S.field=fi;S.goal=Number(f.get('goal'));S.placed=true;S.voice=String(f.get('voice'));save();go('home');toast('Ton parcours est prêt.')
 }
 let player,serial=0,speech,rec,stream,recordUrl,recordTimer,micId=0;
@@ -188,6 +219,7 @@ function speak(btn,rate=1,force='',reason=''){
  const text=btn.dataset.text||by(btn.dataset.id)?.term;
  if(!text)return;
  if(rec?.state==='recording'){toast('Arrête d’abord ton enregistrement.');return}
+ if(pendingMic)clearMic();
  if(typeof stopDictation==='function')stopDictation(true);
  document.querySelectorAll('#recording audio').forEach(el=>el.pause());
  const was=btn.classList.contains('playing');stopAudio();if(was&&!force)return;
@@ -290,32 +322,53 @@ function speak(btn,rate=1,force='',reason=''){
   window.speechSynthesis.speak(u)
  }catch{speechError()}
 }
+let pendingMic=false;
+function stopCapture(){
+ if(rec?.state==='recording')rec.stop();
+ stream?.getTracks().forEach(t=>t.stop());stream=null
+}
 function clearMic(){
  if(typeof stopDictation==="function")stopDictation(true);
  micId++;clearTimeout(recordTimer);
- if(rec?.state==='recording')rec.stop();
- stream?.getTracks().forEach(t=>t.stop());stream=null;rec=null;
+ if(pendingMic||rec||recordUrl){
+  const btn=$('mic'),box=$('recording');
+  if(btn){btn.disabled=false;btn.classList.remove('danger');btn.innerHTML=ic('mic')+'M’enregistrer'}
+  if(box)box.innerHTML=''
+ }
+ pendingMic=false;stopCapture();rec=null;
  if(recordUrl)URL.revokeObjectURL(recordUrl);recordUrl=null;
 }
 async function toggleMic(){
- if(rec?.state==='recording'){rec.stop();return}
+ if(rec?.state==='recording'){stopCapture();return}
+ if(document.hidden||pendingMic)return;
  stopAudio();clearMic();const token=micId,btn=$('mic'),box=$('recording');box.innerHTML='';btn.disabled=true;
+ pendingMic=true;
  try{
   audioMode('auto');
   const input=await navigator.mediaDevices.getUserMedia({audio:true});
-  if(token!==micId){input.getTracks().forEach(t=>t.stop());return}
+  if(token!==micId||document.hidden){input.getTracks().forEach(t=>t.stop());return}
   stream=input;const r=rec=new MediaRecorder(input),chunks=[];
   r.onerror=()=>{if(token===micId){clearMic();btn.textContent='Réessayer';box.textContent='Enregistrement interrompu. Tu peux aussi répondre par écrit.'}};
   r.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
   r.onstop=()=>{
    input.getTracks().forEach(t=>t.stop());if(token!==micId)return;clearTimeout(recordTimer);
+   stream=null;rec=null;
    btn.innerHTML=ic('mic')+'Réenregistrer';btn.classList.remove('danger');
    if(!chunks.length){box.textContent='Aucun son enregistré. Réessaie ou réponds à voix haute.';return}
    recordUrl=URL.createObjectURL(new Blob(chunks,{type:r.mimeType||chunks[0].type}));
    box.innerHTML='<audio controls playsinline aria-label="Ma réponse" src="'+recordUrl+'"></audio>';
   };
-  r.start();btn.innerHTML=ic('stop')+'Arrêter';btn.classList.add('danger');recordTimer=setTimeout(()=>{if(r.state==='recording')r.stop()},60000)
- }catch{clearMic();box.textContent='Micro indisponible. Tu peux répondre à voix haute sans enregistrer ou utiliser le clavier.'}finally{btn.disabled=false}
+  r.start();btn.innerHTML=ic('stop')+'Arrêter';btn.classList.add('danger');recordTimer=setTimeout(()=>{if(rec===r)stopCapture()},60000)
+ }catch{
+  if(token!==micId)return;
+  clearMic();box.textContent='Micro indisponible. Tu peux répondre à voix haute sans enregistrer ou utiliser le clavier.'
+ }finally{if(token===micId){pendingMic=false;btn.disabled=false}}
 }
-document.addEventListener('visibilitychange',()=>{if(document.hidden){stopAudio();stopDictation(true);if(rec?.state==='recording')rec.stop()}});
+document.addEventListener('visibilitychange',()=>{
+ if(!document.hidden)return;
+ stopAudio();stopDictation(true);
+ document.querySelectorAll('#recording audio').forEach(a=>a.pause());
+ // Invalidate an unresolved permission even if the page returns before it settles.
+ if(pendingMic)clearMic();else stopCapture()
+});
 window.addEventListener('pagehide',()=>{clearMic();stopAudio()});

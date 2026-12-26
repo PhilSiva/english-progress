@@ -4,7 +4,7 @@ const levels=['A1','A2','B1','B2','C1'];
 const levelNames=['Débutant','Élémentaire','Intermédiaire','Intermédiaire avancé','Avancé'];
 const goals=['Te présenter et poser des questions simples','Échanger sur des situations de la vie courante','Raconter, expliquer et résoudre un problème','Défendre une idée et comparer des solutions','Nuancer un propos et gérer des échanges complexes'];
 const lessons=[];
-function unit(title,topic,rule,lines,listen,reply) {
+function unit(title,topic,rule,lines,listen,reply,coach) {
  const id=lessons.length, lv=Math.floor(id/6);
  const gaps=lines.split('\n').map((s,i)=>{
   const [q,fr,term,en,meaning]=s.split('|'), opts=q.match(/\[([^\]]+)\]/)[1].split('/');
@@ -13,7 +13,7 @@ function unit(title,topic,rule,lines,listen,reply) {
   return {q:q.replace(/\[.*?\]/,'___'),opts,fr,example,wid};
  });
  const [text,trans,prompt,choices]=listen.split('|'),[task,model,tr]=reply.split('|');
- lessons.push({id,lv,title,topic,rule,gaps,text,trans,prompt,opts:choices.split('/'),task,model,tr});
+ lessons.push({id,lv,title,topic,rule,gaps,text,trans,prompt,opts:choices.split('/'),task,model,tr,coach});
 }
 unit("Faire connaissance","Le verbe be","Avec I, utilise am. Avec he, she ou it, utilise is. Avec you, we ou they, utilise are.",
 `I [am/is/are] new here.|Je suis nouveau ici.|new|Not here before.|Nouveau, nouvelle.
@@ -104,7 +104,7 @@ unit("Donner un conseil","Should et have to","Should exprime une recommandation.
 A badge is required. Visitors [have to/might not/don't have to] wear one.|Le badge est obligatoire. Les visiteurs doivent en porter un.|badge|A small sign showing who you are.|Un badge.
 It's optional. You [don't have to/must/have to] attend the workshop.|C’est facultatif. Tu n’es pas obligé de participer à l’atelier.|attend|Be present at an event.|Assister à, participer à.`,
 "You have to bring your badge. You don't have to print the programme, but you should save a copy on your phone.|Tu dois apporter ton badge. Il n’est pas nécessaire d’imprimer le programme, mais tu devrais en garder une copie sur ton téléphone.|Qu’est-ce qui est obligatoire ?|Apporter le badge/Imprimer le programme/Apporter un téléphone",
-"Recommande une chose à faire avant une réunion.|You should check the agenda in advance.|Tu devrais vérifier l’ordre du jour à l’avance.");
+"Recommande une chose à faire avant une réunion.|You should check the agenda in advance.|Tu devrais vérifier l’ordre du jour à l’avance.","meetingAdvice");
 unit("Raconter un incident","Le passé continu","Was ou were suivi du verbe en ing décrit une action en cours dans le passé. Le prétérit signale l’événement qui l’interrompt.",
 `I [was crossing/cross/am crossing] the street when it started to rain.|Je traversais la rue quand il a commencé à pleuvoir.|cross|Go from one side to the other.|Traverser.
 While we were talking, the lights [went out/go out/going out].|Pendant que nous parlions, les lumières se sont éteintes.|go out|Stop giving light.|S’éteindre.

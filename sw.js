@@ -1,5 +1,5 @@
-const CACHE='english-progress-16';
-const CORE=['./','./index.html','./words.js','./course.js?v=16','./tracks.js?v=16','./sounds.js?v=16','./engine.js?v=16','./app.js?v=16','./practice.js?v=16','./coach.js?v=16','./manifest.json','./style.css?v=16','./london.svg','./icon.svg','./apple-touch-icon.png','./icon-192.png','./icon-512.png','./DMSans_400Regular.ttf','./DMSans_700Bold.ttf'];
+const CACHE='english-progress-35';
+const CORE=['./','./index.html','./words.js','./course.js?v=17','./tracks.js?v=16','./sounds.js?v=16','./engine.js?v=35','./app.js?v=35','./practice.js?v=35','./coach.js?v=23','./advanced.js?v=20','./learning.js?v=35','./everyday.js?v=32','./workshop.js?v=33','./corrections.js?v=33','./teacher.js?v=34','./today.js?v=33','./skills.js?v=32','./priorities.js?v=33','./simulations.js?v=34','./sync.js?v=35','./manifest.json','./style.css?v=34','./london.svg','./icon.svg','./apple-touch-icon.png','./icon-192.png','./icon-512.png','./DMSans_400Regular.ttf','./DMSans_700Bold.ttf'];
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  let c=await caches.open(CACHE);
  await c.addAll(CORE.map(url=>new Request(url,{cache:'reload'})));

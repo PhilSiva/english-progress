@@ -2,9 +2,46 @@
 // Recognition is separate from the private playback recorder. Never start either on page load.
 let listening=null,questionVersion=0;
 function dictStatus(s){if($('dictStatus'))$('dictStatus').textContent=s}
+// Only opt into local recognition after an explicit choice. Never start the mic
+// from a download callback, or retry a failed local request using the network.
+let localVoice=false;
+const recognitionAPI=()=>window.SpeechRecognition||window.webkitSpeechRecognition;
+function localVoiceControl(){
+ const API=recognitionAPI();
+ if(!API?.available||!('processLocally' in API.prototype))return '';
+ return '<button type="button" id="voiceMode" class="text" onclick="chooseVoiceMode(this)">'+
+  (localVoice?'Dictée locale active · Désactiver':'Essayer la dictée hors connexion')+'</button>'
+}
+async function chooseVoiceMode(button){
+ if(listening||pendingMic||rec?.state==='recording')return toast('Termine d’abord la prise de parole.');
+ if(localVoice){
+  localVoice=false;button.textContent='Essayer la dictée hors connexion';
+  dictStatus('Dictée locale désactivée. Le navigateur peut transmettre ta voix à son service vocal.');return
+ }
+ const API=recognitionAPI(),options={langs:['en-US'],processLocally:true};
+ const installing=button.dataset.install==='yes';
+ button.disabled=true;
+ dictStatus(installing?'Téléchargement de l’anglais en cours…':'Vérification de la dictée anglaise sur cet appareil…');
+ try{
+  const status=installing?(await API.install(options)?'available':'failed'):await API.available(options);
+  if(!button.isConnected)return;
+  delete button.dataset.install;
+  button.textContent='Essayer la dictée hors connexion';
+  if(status==='available'){
+   localVoice=true;button.textContent='Dictée locale active · Désactiver';
+   dictStatus('Dictée anglaise locale prête pour cet onglet. Appuie sur le bouton du micro pour commencer.')
+  }else if(status==='downloadable'&&API.install){
+   button.dataset.install='yes';button.textContent='Télécharger le module anglais';
+   dictStatus('Le navigateur propose un module anglais pour dicter sans réseau. Son téléchargement nécessite Internet.')
+  }else if(status==='downloading')dictStatus('Le navigateur télécharge déjà le module anglais. Réessaie dans un instant.');
+  else dictStatus('Dictée locale indisponible. Tu peux t’enregistrer pour te réécouter ou utiliser le clavier.')
+ }catch{
+  if(button.isConnected)dictStatus('Impossible d’activer la dictée locale. Tu peux t’enregistrer ou utiliser le clavier.')
+ }finally{button.disabled=false}
+}
 function stopDictation(cancel=false){
  const session=listening;if(!session)return;
- if(cancel){session.finish('');try{session.api.abort()}catch{};return}
+ if(cancel){session.finish('Dictée interrompue. '+($('reply')?.value.trim()?'Relis le texte avant de poursuivre.':keyboardHelp));try{session.api.abort()}catch{};return}
  if(session.stopping)return;
  session.stopping=true;dictStatus('Fin de la dictée…');
  try{session.api.stop()}catch{session.finish()}
@@ -14,43 +51,96 @@ const keyboardHelp='Touche la zone de réponse, choisis le clavier anglais, puis
 function typeInstead(){
  stopDictation(true);stopAudio();$('reply').focus();dictStatus(keyboardHelp)
 }
-function dictate(){
+function dictate(advanceOnEnd=false,review=false){
  if(listening){stopDictation();return}
+ if($('voiceMode')?.disabled)return toast('Attends la fin de la vérification de la dictée locale.');
+ if(document.hidden)return;
+ if(pendingMic)clearMic();
  if(rec?.state==='recording'){toast('Arrête ton enregistrement avant de dicter.');return}
  stopAudio();document.querySelectorAll('#recording audio').forEach(a=>a.pause());
- const API=window.SpeechRecognition||window.webkitSpeechRecognition;
+ const API=recognitionAPI();
  if(!API){typeInstead();return}
  let api;
- try{api=new API()}catch{typeInstead();return}
- const box=$('reply'),button=$('dictate'),base=box.value.trim(),state=listening={api};
+ try{
+  api=new API();
+  if(localVoice){
+   if(!('processLocally' in api))throw Error();
+   api.processLocally=true;
+   if(!api.processLocally)throw Error()
+  }
+ }catch{typeInstead();return}
+ const box=$('reply'),button=$(review?'reviewVoice':advanceOnEnd?'quickVoice':'dictate');
+ const base=review?'':box.value.trim(),state=listening={api,advanceOnEnd};
+ if(review){
+  $('transcript').open=true;
+  invalidate();
+  button.scrollIntoView?.({block:'nearest'})
+ }
  const active=()=>listening===state&&box.isConnected;
- let captured='',finished=false;
+ let captured='',finished=false,alternatives=[];
  function finish(why){
   if(finished||listening!==state)return;
   finished=true;listening=null;clearTimeout(state.silent);clearTimeout(state.max);clearTimeout(state.closing);
-  button.innerHTML=ic('mic')+(box.value.trim()?'Continuer la dictée':'Dicter en anglais');button.classList.remove('danger');button.setAttribute('aria-pressed','false');
-  box.readOnly=false;
+  button.classList.remove('danger');button.setAttribute('aria-pressed','false');
+  box.readOnly=false;syncVoiceButtons();
+  if(why===undefined&&norm(captured)&&state.final&&run?.type==='daily'&&box.isConnected&&!document.hidden){
+   if(state.advanceOnEnd){nextExchange(0);return}
+   if(review){
+    dictStatus('Vérifie les mots reconnus. Tu peux modifier le texte ou redire ta réponse.');
+    checkExchange(alternatives);return
+   }
+  }
   if(why!==undefined)dictStatus(why);
-  else dictStatus(captured?'Relis le texte puis touche « Corriger ma réponse ».':'Je n’ai reçu aucun mot. '+keyboardHelp)
+  else dictStatus(captured?'Relis le texte avant de poursuivre.':'Je n’ai reçu aucun mot. '+keyboardHelp)
  }
- state.finish=finish;api.lang='en-US';api.interimResults=true;api.continuous=false;api.maxAlternatives=1;
+ state.finish=finish;api.lang='en-US';api.interimResults=true;api.continuous=review;api.maxAlternatives=review?3:1;
  api.onresult=e=>{
   if(!active())return;
-  let words=Array.from(e.results,r=>r[0].transcript.trim()).join(' ').trim();
+  const results=Array.from(e.results);
+  const parts=results.map(r=>r[0].transcript.trim());
+  const words=parts.join(' ').trim();
+  state.final=!!words&&results.every(r=>r.isFinal)&&words.length<=1000;
   if(!words)return;
+  if(review&&state.final){
+   // Offer real alternatives returned by the recogniser, never guessed words.
+   alternatives=[];
+   for(let i=results.length-1;i>=0&&alternatives.length<2;i--){
+    for(const alt of Array.from(results[i]).slice(1)){
+     const candidate=parts.map((part,j)=>j===i?alt.transcript.trim():part).join(' ').trim();
+     if(candidate.length<=1000&&norm(candidate)&&norm(candidate)!==norm(words)&&!alternatives.includes(candidate))alternatives.push(candidate);
+     if(alternatives.length===2)break
+    }
+   }
+  }
   clearTimeout(state.silent);captured=words;box.value=(base+' '+words).trim().slice(0,1000);box.scrollTop=box.scrollHeight;
-  invalidate();dictStatus('Dictée en cours. Touche « Terminer » quand tu as fini.')
+  invalidate();dictStatus(review?'Je t’écoute. Appuie sur « J’ai fini » pour vérifier ta phrase.':'Dictée en cours. Touche « Terminer » quand tu as fini.')
  };
- api.onstart=()=>{if(active())dictStatus('Je t’écoute. Parle en anglais.')};
- api.onerror=e=>{if(active())finish(({'not-allowed':'Micro ou reconnaissance vocale non autorisés.','service-not-allowed':'Service vocal indisponible.','audio-capture':'Micro indisponible.',network:'Connexion vocale interrompue.','no-speech':'Aucune parole détectée.'}[e.error]||'La dictée s’est interrompue.')+' '+keyboardHelp)};
+ api.onstart=()=>{if(active())dictStatus(review?'Parle en anglais, puis appuie sur « J’ai fini ». Tu as une minute.':'Je t’écoute. Parle en anglais.')};
+ api.onerror=e=>{
+  if(!active())return;
+  if(e.error==='network'||e.error==='service-not-allowed'||e.error==='language-not-supported'){
+   const reason=localVoice?'La dictée locale est indisponible.':'Le service de dictée du navigateur est indisponible.';
+   const help=$('quickVoice')?'Pour tester le micro, clique sur « M’enregistrer », parle puis clique sur « Arrêter ». Réécoute-toi et choisis la suite ou réponds au clavier.':'Utilise « Enregistrer pour me réécouter » ou réponds au clavier.';
+   finish(reason+' '+(captured?'Relis le texte avant de poursuivre. ': '')+help);return
+  }
+  finish(({'not-allowed':'Micro ou reconnaissance vocale non autorisés.','audio-capture':'Micro indisponible.','no-speech':'Aucune parole détectée.'}[e.error]||'La dictée s’est interrompue.')+' '+keyboardHelp)
+ };
  api.onend=()=>{if(active())finish()};
- button.textContent='Terminer';button.classList.add('danger');button.setAttribute('aria-pressed','true');box.readOnly=true;
+ button.textContent=review?'J’ai fini · Vérifier':'Terminer';button.classList.add('danger');button.setAttribute('aria-pressed','true');box.readOnly=true;
  dictStatus('Autorise le micro et la reconnaissance vocale si ton navigateur le demande.');
  state.silent=setTimeout(()=>{if(active()&&!captured){stopDictation(true);dictStatus('La dictée ne répond pas. '+keyboardHelp)}},11500);
  state.max=setTimeout(()=>{if(active())stopDictation()},60000);
  try{audioMode('auto');api.start()}catch{finish('La dictée est indisponible. '+keyboardHelp)}
 }
+function syncVoiceButtons(){
+ if(listening||!$('reply'))return;
+ const filled=$('reply').value.trim();
+ if($('reviewVoice'))$('reviewVoice').innerHTML=ic('mic')+(filled?'Redire ma réponse':'Parler et vérifier');
+ if($('quickVoice'))$('quickVoice').innerHTML=ic('mic')+(filled?'Continuer avec mon texte':'Parler et enchaîner');
+ if($('dictate'))$('dictate').innerHTML=ic('mic')+(filled?'Continuer la dictée':'Dicter en anglais')
+}
 function invalidate(){
+ syncVoiceButtons();
  questionVersion++;
  if($('model')){$('model').hidden=true;$('model').innerHTML=''}
 }
@@ -61,17 +151,51 @@ function feedbackInput(){
   return {kind,ask:line[0],target:line[2],tr:line[3],tip:run.type==='job'?line[4]:line[5],field:Number(run.parent.split('/')[1])}
  }
  const w=kind==='oral'?by(id):null,l=lessons[id];
- return {kind,ask:w?'Repeat the sentence':l.task,target:w?w.example:l.model,tr:w?w.exampleFr:l.tr,tip:w?'Reprends les mots de la phrase.':l.task,field:S.field}
+ return {kind,coach:l?.coach,ask:w?'Repeat the sentence':l.task,target:w?w.example:l.model,tr:w?w.exampleFr:l.tr,tip:w?'Reprends les mots de la phrase.':l.task,field:S.field}
 }
 function editable(text){
  return text.replace(/[’‘]/g,"'").replace(/\s+/g,' ').trim()
 }
-function languageCheck(raw){
+const pastBase={
+ stayed:'stay',visited:'visit',watched:'watch',played:'play',travelled:'travel',traveled:'travel',
+ enjoyed:'enjoy',wanted:'want',liked:'like',had:'have',made:'make',met:'meet',came:'come',ate:'eat',
+ bought:'buy',got:'get',left:'leave',felt:'feel',spent:'spend',drank:'drink',slept:'sleep',drove:'drive',
+ ran:'run',went:'go',saw:'see',took:'take',did:'do',worked:'work',checked:'check'
+};
+const pastClue='(?:last weekend|yesterday|last night|last Saturday|last Sunday)';
+const datedEnding=' ((?:(?:at home|home|in town|away|there|to the beach|to the coast|to London|my parents|my friends|a film|a movie) )?)('+pastClue+')\\b';
+const datedAction=new RegExp("\\b(I|we|they|you)(?: have|'ve) (gone|seen|done|taken|been|stayed|visited|played|watched|worked|met|had|spent|travelled|traveled)"+datedEnding,'gi');
+const simplePast={go:'went',stay:'stayed',visit:'visited',watch:'watched',play:'played',work:'worked',travel:'travelled',see:'saw',meet:'met',spend:'spent',have:'had',take:'took',eat:'ate',come:'came'};
+const pastStory=new RegExp('(^|[.!?] |(?:yes|no),? )('+pastClue+'),? (I|we|they|you) ('+Object.keys(simplePast).join('|')+')\\b','gi');
+const datedPresent=new RegExp('\\b(I|we|they|you) ('+Object.keys(simplePast).join('|')+')'+datedEnding,'gi');
+function languageCheck(raw,conversation=false){
  let corrected=editable(raw),notes=[];
  function fix(re,replacement,rule){
   let before=corrected,hit=before.match(re);
   corrected=before.replace(re,replacement);
   if(hit&&before!==corrected)notes.push(rule)
+ }
+ if(conversation){
+  // Speech recognition chooses casing. Do not count its lower-case "i" as a spoken mistake.
+  corrected=corrected.replace(/\bi\b/g,'I');
+  fix(/^(I|he|she|it) were (at home|away|there|in town|tired|busy)\b/i,
+   '$1 was $2','Au passé, avec ce sujet, emploie « was » dans ce récit.');
+  fix(/\b(we|they|you) was\b/gi,'$1 were','Au passé, utilise « were » avec we, they et you.');
+  fix(/\b(did not|didn't) ([a-z]+)\b/gi,
+   (phrase,aux,v)=>Object.hasOwn(pastBase,v.toLowerCase())?aux+' '+pastBase[v.toLowerCase()]:phrase,'« Didn’t » marque déjà le passé. Le verbe qui suit reprend sa forme de base.');
+  fix(/\b(I|we|they|you|he|she) (goed|wented|buyed|comed|eated|taked|maked|drived)\b/gi,
+   (_,who,v)=>who+' '+({goed:'went',wented:'went',buyed:'bought',comed:'came',eated:'ate',taked:'took',maked:'made',drived:'drove'})[v.toLowerCase()],'Ce verbe est irrégulier au passé. Écoute la forme proposée et répète-la.');
+  const pastTip='Pour raconter une action terminée avec « last weekend » ou « yesterday », emploie le prétérit.';
+  fix(datedAction,(_,who,v,details,when)=>{
+   const past={gone:'went',seen:'saw',done:'did',taken:'took',been:/^to /i.test(details)?'went':who==='I'?'was':'were'};
+   return who+' '+(past[v.toLowerCase()]||v)+' '+details+when
+  },pastTip);
+  fix(pastStory,(_,start,when,who,v)=>start+when+', '+who+' '+simplePast[v.toLowerCase()],pastTip);
+  fix(datedPresent,
+   (_,who,v,details,when)=>who+' '+simplePast[v.toLowerCase()]+' '+details+when,pastTip);
+  fix(/\b(go|goes|going|went|come|came|return|returned) to home(?=[.?!,]|$| (?:last|yesterday|after|and|with|at|because|by|on|to|for)\b)/gi,'$1 home','Pour dire « rentrer chez soi », dis « go home » ou « come home », sans « to ».');
+  fix(/\b(stay|stayed|staying) (?:in|at the) home(?=[.?!,]|$| (?:last|yesterday|and|with|because|all|on)\b)/gi,'$1 at home','Pour dire que tu es resté chez toi, dis « stayed at home » ou « stayed home ».');
+  fix(/\b(I|we|they|you) (want|wanted|need|needed|decided|would like) (go|stay|visit|watch|see|meet|buy|eat|travel|try|spend|play|take)\b/gi,'$1 $2 to $3','Avant le second verbe, ajoute « to », par exemple « I wanted to go ».');
  }
  fix(/\bi\b/g,'I','Le pronom « I » prend toujours une majuscule.');
  fix(/\bI am agree\b/gi,'I agree','« Agree » est déjà un verbe. Dis « I agree ».');
@@ -118,23 +242,175 @@ const fieldClues=[
  [/compare|change|drawing|show|design/,/impact|time|schedule|cost|effect|delay|deadline/,'Explique le changement et son effet concret.'],
  [/record|track|compar|measur|note/,/harvest|figure|field|time|yield|season|date/,'Indique les chiffres que tu compares et sur quelle période.']
 ];
+// Only complete advice patterns with a compatible action and object are conclusive.
+// Keep the original answer distinct from a possible repair and from stylistic tips.
+const adviceVerbs={
+ print:'printing',check:'checking',read:'reading',review:'reviewing',prepare:'preparing',
+ send:'sending',share:'sharing',bring:'bringing',confirm:'confirming',arrive:'arriving',
+ test:'testing',book:'booking',reserve:'reserving',write:'writing',make:'making',
+ create:'creating',draft:'drafting',think:'thinking',come:'coming',get:'getting',set:'setting',invite:'inviting',ask:'asking',look:'looking',go:'going',plan:'planning',
+ charge:'charging',take:'taking',organize:'organizing',organise:'organising',join:'joining',
+ save:'saving',download:'downloading',distribute:'distributing',remind:'reminding',
+ be:'being',do:'doing',have:'having',eat:'eating',play:'playing',watch:'watching'
+};
+const adviceForms=new Map();
+for(const [base,ing] of Object.entries(adviceVerbs)){
+ for(const form of [base,ing,base==='have'?'has':base+(/(?:ch|s|o)$/.test(base)?'es':'s')])adviceForms.set(form,base)
+}
+const meetingActions=[
+ /^(?:print(?: out)?|check|read|review|prepare|send|share|bring|save|download|distribute|organise|organize|take) (?:(?:a copy|some copies|copies) of )?(?:the|your|our) (?:meeting )?(?:agenda|program(?:me)?|schedule|documents?|report|presentation|slides|notes|handouts|materials|files|brief|minutes|minutes of the last meeting)$/,
+ /^(?:send|distribute) (?:the|your|our) (?:meeting )?(?:agenda|program(?:me)?|documents|slides|report) to (?:everyone|the team|all participants|the participants)$/,
+ /^share (?:the|your|our) (?:meeting )?(?:agenda|program(?:me)?|documents|slides|report) with (?:everyone|the team|all participants|the participants)$/,
+ /^(?:print|prepare|write|send|bring|create|draft|make|set) (?:an agenda|a meeting agenda|a program(?:me)?|a report|a copy of the agenda)$/,
+ /^(?:print|prepare|bring|review|read|check) (?:all |some |the relevant |the necessary )?(?:documents|slides|notes|handouts|materials)$/,
+ /^(?:look (?:at|over)|go (?:over|through)) (?:the|your|our) (?:meeting )?(?:agenda|program(?:me)?|documents|notes|slides|report)$/,
+ /^(?:prepare|write(?: down)?|make|plan|review|think of) (?:(?:your|some|a few|the|our) )?(?:questions|notes|talking points|key points|ideas|objectives|goals)$/,
+ /^(?:make|prepare|write) a list of (?:questions|topics|points to discuss)$/,
+ /^(?:check|confirm) (?:the|your) (?:meeting )?(?:time|date|location|venue|room|link|invitation|details|attendance|time and place|date and time)$/,
+ /^(?:check|test|set up) (?:the|your|our) (?:equipment|projector|microphone|mic|camera|sound|audio|video|internet connection|connection|laptop|meeting room)$/,
+ /^(?:book|reserve|prepare|set up) (?:a|the) (?:meeting |conference )?room$/,
+ /^(?:arrive|join|be|get there|come) (?:(?:a few|five|ten|fifteen|[2-9]|[1-9]\d) minutes )?early$/,
+ /^(?:be|arrive|join) on time$/,
+ /^(?:invite|remind) (?:everyone|the team|the participants|all participants|the attendees)$/,
+ /^(?:send (?:a reminder|the invitations|the meeting link)(?: to (?:everyone|the team|the participants))?|share the meeting link(?: with (?:everyone|the team|the participants))?)$/,
+ /^(?:bring|take) (?:a notebook|a pen|a pen and paper|your laptop|your notes|your badge)$/,
+ /^(?:send out the agenda|prepare the room|prepare a short presentation|prepare a few questions to ask|prepare what you want to say|charge your laptop|take notes|set (?:clear )?(?:goals|objectives)|prepare a presentation|review the previous minutes|prepare for the meeting)$/
+];
+function meetingAdvice(check){
+ let {corrected,notes}=check;
+ const suggestions=[];
+ function repair(re,replacement,note){
+  const next=corrected.replace(re,replacement);
+  if(next!==corrected){notes.push(note);corrected=next}
+ }
+ repair(/\b(should|could|must|can|would) (?:to )?([a-z]+)\b/gi,(full,modal,verb)=>{
+  const base=adviceForms.get(verb.toLowerCase());
+  return base&&full.toLowerCase()!==modal.toLowerCase()+' '+base?modal+' '+base:full
+ },'Après un verbe modal comme « should », utilise la base verbale, sans « to », « -s » ni « -ing ».');
+ repair(/\b(I (?:recommend|suggest)) (?:to )?([a-z]+)\b/i,(full,intro,verb)=>{
+  const base=adviceForms.get(verb.toLowerCase());
+  return base&&full.toLowerCase()!==intro.toLowerCase()+' '+adviceVerbs[base]?intro+' '+adviceVerbs[base]:full
+ },'Pour conseiller une action directement après « recommend » ou « suggest », utilise la forme en -ing.');
+ repair(/\b(print|read|review|check|send|share|bring|prepare) (agenda|program(?:me)?)(?=[.!]?$| (?:before|in advance|beforehand)\b)/i,'$1 the $2','Ajoute un déterminant devant ce nom singulier, par exemple « the ».');
+ repair(/\b(should|could|must|can) (printed|checked|reviewed|prepared|arrived|sent|brought|tested)\b/i,(_,modal,verb)=>{
+  const forms={printed:'print',checked:'check',reviewed:'review',prepared:'prepare',arrived:'arrive',sent:'send',brought:'bring',tested:'test'};
+  return modal+' '+forms[verb.toLowerCase()]
+ },'Après un verbe modal, utilise la base verbale sans marque du passé.');
+ const answer=corrected.toLowerCase().replace(/[.!]$/,'')
+  .replace(/^(why don't you|how about|what about) (.*)\?$/,'$1 $2');
+ const before='before (?:the|a|our|your) meeting(?: starts| begins)?';
+ let action=answer.replace(new RegExp('^(?:'+before+'|in advance|beforehand),? '),'')
+   .replace(new RegExp(' (?:'+before+'|in advance|beforehand|ahead of time)$'),'');
+ let recommended=true;
+ const ing=action.match(/^(?:i (?:would )?(?:recommend|suggest)|i'd (?:recommend|suggest)|how about|what about) ([a-z]+)( .*)?$/);
+ if(ing&&adviceForms.has(ing[1])){
+  const base=adviceForms.get(ing[1]);
+  action=adviceVerbs[base]===ing[1]?base+(ing[2]||''):''
+ }else{
+  const intro=/^(?:(?:i think |maybe |perhaps )?(?:you|we) (?:should|could|must|can|ought to|need to|have to|had better)|you'd better|i (?:recommend|suggest) (?:that )?(?:you|we)(?: should)?|i (?:would )?advise you to|i'd advise you to|it(?:'s| is) (?:a good idea|best|important|advisable) to|it would be (?:a good idea|best) to|my advice is to|why don't you|make sure (?:you|to)|remember to|don't forget to|please) /;
+  if(/^(?:i|you|we) (?:usually |always |will )?/.test(action)&&!intro.test(action)){
+   recommended=false;action=action.replace(/^(?:i|you|we) (?:usually |always |will )?/,'')
+  }else action=action.replace(intro,'')
+ }
+ const wrongTime=/ (?:after|during) (?:the|a|our|your) meeting$/;
+ const mistimed=wrongTime.test(action);
+ action=action.replace(wrongTime,'');
+ const known=phrase=>meetingActions.some(re=>re.test(phrase));
+ // Accept a coordinated pair only when both actions independently fit the task.
+ const pair=action.split(' and ');
+ const combined=!ing&&pair.length===2&&pair.every(known);
+ const relevant=known(action)||combined;
+ const unrelated=/^(?:play (?:football|tennis|video games)|watch (?:tv|a movie)|eat (?:a pizza|pizza)|print the (?:menu|tv guide))$/.test(action);
+ let relevance='unknown',msg='Je ne peux pas confirmer si ce conseil prépare la réunion. Compare ton idée avec l’exemple.';
+ if(relevant&&mistimed){
+  relevance='no';msg='La consigne porte sur ce qui se passe avant la réunion. Essaie « before the meeting ».'
+ }else if(relevant&&recommended){
+  relevance='yes';msg=combined?'Tu proposes deux actions pour préparer la réunion. Une seule suffit ici.':'Tu proposes une action pour préparer la réunion.';
+  if(/\bprogram(?:me)?\b/.test(action))suggestions.push('« Program » ou « programme » peut convenir. Pour désigner précisément l’ordre du jour, préfère « agenda ».')
+ }else if(relevant){
+  relevance='no';msg='Tu décris une action. Transforme-la en conseil, par exemple avec « You should… ».'
+ }else if(unrelated){
+  relevance='no';msg='Le lien avec la préparation de la réunion manque. Explique ce que cette action permet de préparer.'
+ }
+ const grammar=notes.length?'error':relevant||unrelated?'recognized':'unknown';
+ return freeResult({corrected,notes,suggestions,grammar,relevance,msg})
+}
+function freeResult({corrected,notes,suggestions=[],grammar,relevance,msg}){
+ const status=grammar==='error'?'error':relevance==='no'?'offTopic':
+  grammar==='recognized'&&relevance==='yes'?'accepted':'neutral';
+ const heading={error:'Forme à corriger',offTopic:'Consigne à revoir',accepted:'Réponse dans le sujet',neutral:'Réponse non évaluée'}[status];
+ return {status,heading,msg,corrected,notes,suggestions,grammar,relevance,good:status==='accepted'}
+}
+// One full-sentence pattern per stable course ID. The meeting task has its own evaluator.
+const replyPatterns=[
+ /^(?:hello|hi|hey)[,!]? (?:i'm|i am|my name is) (?:alex|sam|emma|james|jo|tom|anna|mia|ben|phil|lisa|bob|lee|maya|max|paul|sara)(?:[.!] (?:i'm new here|nice to meet you))?$/, // 0
+ /^this is my (?:sister|mother|aunt|daughter|wife)\. (?:her name is|she's called) (?:sara|maya|anna|lisa|mary|jo|sarah|emma)$|^this is my (?:brother|father|son|uncle|husband)\. (?:his name is|he's called) (?:ben|tom|james|paul|alex|joe)$/, // 1
+ /^(?:can|could|may) i (?:please )?(?:have|get) (?:a cup of tea|a coffee|a tea|a glass of water|some (?:tea|water|coffee|juice)|tea|coffee|water|an orange juice) and (?:an apple|a banana|an orange|a pear|a peach)(?:,? please)?$/, // 2
+ /^(?:(?:every morning|in the morning),? )?i (?:usually |always |often )?(?:have breakfast|eat breakfast|brush my teeth|go for a walk|take a shower|drink coffee|make coffee|go to work|get up|wake up)(?: (?:at (?:six|seven|eight|nine|[1-9])|every morning|in the morning))?$/, // 3
+ /^(?:excuse me,? )?(?:where is the (?:nearest|closest) bus stop|where's the nearest bus stop|(?:could|can) you tell me where the nearest bus stop is)(?:,? please)?$/, // 4
+ /^(?:can|could|would) you (?:please )?(?:speak|talk) (?:a (?:little|bit) )?(?:more slowly|slower)(?:,? please)?$/, // 5
+ /^i (?:went shopping|went for a walk|visited a friend|cooked dinner|played football) and (?:then )?(?:i |we )?(?:watched (?:a film|a movie|tv)|went home|had lunch|read a book|went for a walk) yesterday$|^yesterday,? i (?:went shopping|visited (?:a friend|my parents)|cooked dinner|played football|went for a walk) and (?:then )?(?:i |we )?(?:watched (?:a film|a movie|tv)|went home|had lunch|read a book|went for a walk)$/, // 6
+ /^(?:i'm going to|i plan to|i'll|we're going to) (?:visit (?:my parents|my family|a friend|the lake)|play football|go (?:hiking|swimming|shopping)|stay (?:at )?home|see my friends) (?:this weekend|on saturday|on sunday)$/, // 7
+ /^how much (?:is (?:a|one) bottle|does (?:a|one) bottle cost)\? how many (?:bottles )?(?:do you have|are available|are left)$/, // 8
+ /^the (bus|train) is (?:cheaper,? but the (?!\1\b)(?:bus|train) is (?:faster|slower)|faster,? but the (?!\1\b)(?:bus|train) is (?:cheaper|more expensive)|slower,? but the (?!\1\b)(?:bus|train) is cheaper)$/, // 9
+ /^(?:can we meet|shall we meet|are you (?:free|available)|let's meet|could we meet) (?:on )?tuesday at (?:nine|9(?::00)?)(?: (?:am|a\.m|o'clock))?$/, // 10
+ /^(?:i'm|i am) (?:at home|at work|in the kitchen|at the park|on the bus) and (?:i'm|i am) (?:reading (?:a book|the news)|cooking|working|studying|watching tv|listening to music)$/, // 11
+ /^i(?:'ve| have) worked in (?:finance|sales|education|retail) for (?:two|three|five|ten) years\. last year i (?:led a team|changed jobs|trained new staff|managed a project)$/, // 12
+ /^if (?:the connection (?:fails|drops)|we lose (?:the )?connection|the internet goes down),? (?:i'll|i will|we can) (?:call you(?: back)?|use (?:my phone|mobile data)|reconnect|try again)$/, // 13
+ null,
+ /^i was (?:cooking|driving|working|reading|watching tv|having dinner|writing a report) when (?:my phone rang|the phone rang|you called|she called|i got a call)$/, // 15
+ /^(?:excuse me,? )?(?:could|can|would) you (?:please )?(?:tell me|show me) (?:where the (?:meeting|conference) room is|how to get to the meeting room)(?:,? please)?$/, // 16
+ /^my (?:friend|teacher|sister|brother|neighbour|tutor) (?:helps me (?:learn|practise|practice) english|speaks english with me|corrects my mistakes)(?: (?:every day|after school|on weekends))?$/, // 17
+ /^although (?:it costs more|it takes longer|it is expensive),? (?:this (?:approach|solution)|it) is (?:safer|more reliable|more effective|worth it)$/, // 18
+ /^if (?:i|we) had more (?:money|time|staff|resources),? (?:i|we) would (?:hire more (?:people|staff)|expand the team|improve the service|extend our opening hours|offer more classes)$/, // 19
+ /^(?:first,? )?(?:the )?(?:files|documents) are (?:checked|reviewed|sorted)\. (?:then,? they are|they are then) (?:sent to the panel|archived|approved|filed)$/, // 20
+ /^(?:my colleague|she|he) (?:promised to call (?:me )?back later|said (?:he|she) would call (?:me )?back later)$/, // 21
+ /^(?:by monday,? (?:we|i) will have (?:finished the report|checked the figures|completed the project)|(?:we|i) will have (?:finished the report|checked the figures|completed the project) by monday)$/, // 22
+ /^if (?:we|i) had (?:checked the (?:dates|figures|data)|read the instructions),? (?:we|i) (?:could|would|might) have avoided (?:the|this) (?:mistake|error|delay)$/, // 23
+ /^(?:the (?:drop|fall|decline) in sales (?:might|may|could) be due to (?:higher prices|weaker demand|seasonal factors)|sales (?:may|might|could) have fallen because of (?:higher prices|lower demand))$/, // 24
+ /^only after (?:a|the) (?:debate|discussion) did (?:we|the group|they) (?:understand|grasp|realise) (?:the implications|the problem|what was at stake)$/, // 25
+ /^(?:after consulting|having consulted) (?:the team|our partners|the community),? we (?:changed the plan|revised the timeline|postponed the launch|agreed to proceed)$/, // 26
+ /^(?:i|we) (?:accept|can agree|can proceed|will proceed) (?:provided (?:that )?you confirm (?:it|the terms) in writing|subject to written confirmation)$/, // 27
+ /^if we had (?:kept the records|planned ahead|acted sooner),? we (?:wouldn't be in this position now|would know the answer now|would have more time now)$/, // 28
+ /^(?:our|my) (?:top |main )?priority is (?:data quality|the quality of the data|the reliability of the data)$|^what matters most is (?:data quality|the quality of the data)$/, // 29
+ /^(?:well,? )?(?:you're|you are) not exactly (?:early|on time|ahead of schedule),? are you$|^better late than never,? (?:eh|right)$/, // 30
+ /^(?:i understand (?:you're disappointed|your disappointment),? but|much as i understand your disappointment,?) (?:i can't change my mind|my decision stands|i won't change my mind)$/, // 31
+ /^it (?:wasn't|was not) (?:so much the disagreement as|the disagreement but) (?:your|the) tone that (?:hurt|upset) me$/, // 32
+ /^little did i know (?:that )?(?:she|he|this stranger|that stranger) would (?:change my life|become my best friend|become my closest friend)$/, // 33
+ /^(?:apparently,? the shop is closing|i hear the shop is closing|the shop is said to be closing),? but (?:i'm not sure|i wouldn't swear to it|that hasn't been confirmed)$/, // 34
+ /^we could (?:meet halfway|split the cost|meet on saturday)\. failing that,? (?:let's|we could|we can) (?:talk on the phone|meet online|postpone it)$/, // 35
+];
 function localFeedback(text,task){
- let {notes,corrected}=languageCheck(text),raw=norm(text),v=norm(corrected),ws=v.split(' '),heading='À préciser',msg=task.tip,good=false;
- const match=norm(task.target)===raw;
- const fn=(ok,yes,no)=>{good=!!ok;msg=good?yes:no;heading=good?'Réponse dans le sujet':'Réponse à compléter'};
+ let {notes,corrected}=languageCheck(text),msg=task.tip;
+ const v=norm(corrected),ws=v.split(' ');
+ if(task.kind==='say'&&task.coach==='meetingAdvice')return meetingAdvice({corrected,notes});
+ const literal=s=>editable(s||'').toLowerCase().replace(/[.!?]$/,'');
+ const match=literal(task.target)===literal(text);
+ if(task.kind==='say'&&!match){
+  const lesson=lessons.find(l=>l.task===task.ask&&l.model===task.target);
+  const value=literal(text);
+  if(lesson&&replyPatterns[lesson.id]?.test(value)){
+   return freeResult({corrected,notes,grammar:notes.length?'error':'recognized',relevance:'yes',msg:'Ta formulation répond à la consigne. Essaie maintenant de la dire sans lire.'})
+  }
+ }
+ // Clues in open-ended conversations help the learner but do not prove correctness.
+ const fn=(ok,yes,no)=>{msg=ok?'Indice à vérifier — '+yes:no};
  if(task.kind==='oral'){
   const expand=s=>norm(s).replace(/\bim\b/g,'i am').replace(/\bdont\b/g,'do not').replace(/\bcant\b/g,'cannot').replace(/\bive\b/g,'i have').split(' ');
   const pool=expand(text),missing=[];
   for(const item of expand(task.target)){
    let i=pool.indexOf(item);if(i<0)missing.push(item);else pool.splice(i,1)
   }
-  good=expand(task.target).join(' ')===expand(text).join(' ');heading=good?'Phrase retrouvée':'Nouvel essai';
+  const good=expand(task.target).join(' ')===expand(text).join(' ');
+  const heading=good?'Phrase retrouvée':'Nouvel essai';
   msg=good?'Les mots reconnus suivent le modèle.':(missing.length?'Mots à reprendre — '+missing.slice(0,10).join(', ')+'. ':'')+(pool.length?'Mots en plus — '+pool.slice(0,8).join(', ')+'.':'')||'Vérifie l’ordre des mots.';
   msg+=' La reconnaissance de mots ne mesure pas ton accent.';corrected=task.target;
- }else if(match){good=true;heading='Réponse dans le sujet';msg='Tu as repris l’exemple. Essaie de le reformuler en gardant le sens.'}
+  return {heading,msg,corrected,notes,good}
+ }
+ if(match){msg='Tu as repris l’exemple. Essaie de le reformuler en gardant le sens.'}
  else if(/\b(je suis|je travaille|je mappelle|je pense|bonjour|parce que|mon nom|je vais|je peux)\b/.test(v)){msg='Ta phrase semble en français. Passe au clavier anglais et réessaie. '+task.tip}
  else if(new Set(ws).size<2&&!/^(yes|no|\d+|one|two|three|four|five|six|seven|eight|nine|ten|tomorrow)$/.test(v)){msg='Donne une idée complète en anglais. '+task.tip}
- else if(run.type==='job'&&!run.aiTurn){
+ else if(run?.type==='job'&&!run.aiTurn){
   const j=run.at;
   if(j===0){
    const identity=/\b(i am|im|my name is|i work|i have|ive|i enjoy)\b/.test(v);
@@ -159,10 +435,10 @@ function localFeedback(text,task){
   else if(/^when/.test(ask))fn(time,'Tu précises le moment.','Donne un moment ou une condition, par exemple « tomorrow morning ».');
   else if(/whats your name/.test(ask))fn(/\b(my name is|i am|im|call me) \w+/.test(v),'Tu te présentes en anglais.','Utilise « My name is… » avec un prénom fictif.');
   else if(/^(can|do|does|has|is|are|would) /.test(ask)&&/^(yes|no|of course|sure)\b/.test(v))fn(ws.length>2,'Tu donnes une réponse développée. Vérifie le sens avec l’exemple.','Ajoute un détail après « yes » ou « no ».');
-  else if(hits.length&&ws.length>=3){heading='Éléments repérés';msg='Tu as employé « '+hits.slice(0,3).join(', ')+' ». Vérifie que ta phrase répond bien à la consigne. '+task.tip}
+  else if(hits.length&&ws.length>=3){msg='Tu as employé « '+hits.slice(0,3).join(', ')+' ». Vérifie que ta phrase répond bien à la consigne. '+task.tip}
   else msg='Je ne peux pas confirmer le sens de cette formulation. '+task.tip+' Compare ton idée avec l’exemple.'
  }
- return {heading,msg,corrected,notes,good}
+ return freeResult({corrected,notes,msg,grammar:notes.length?'error':match?'recognized':'unknown',relevance:match?'yes':'unknown'})
 }
 function voicePrompt(){
  const fi=Number(run?.parent?.split('/')[1]??part),f=fields[limit(fi,fields.length,S.field)],job=run?run.type==='job':page==='interview';
@@ -170,7 +446,7 @@ function voicePrompt(){
  return 'Je pratique l’anglais au niveau '+levels[S.lv]+'. '+(job?'Joue le rôle d’un recruteur pour un entretien fictif en '+f.name+'.':'Simule une conversation naturelle en anglais sur le thème « '+f.scene+' ».')+start+' Une seule question à la fois. Attends ma réponse. Réagis à ce que je dis, puis explique brièvement en français ce qui répond ou non à la question. Corrige mes erreurs, fais-moi répéter une reformulation naturelle en anglais, puis pose une question liée à ma réponse. Utilise des exemples fictifs. Après cinq échanges, résume mes points forts et propose deux exercices.'
 }
 function voiceOption(){
- return '<details id="voiceOption"><summary>Conversation libre avec ChatGPT</summary><p>Copie cette consigne, colle-la dans un nouveau chat et lance le mode vocal dans ChatGPT. La consigne contient ton niveau et la situation, sans tes réponses.</p><textarea readonly aria-label="Consigne pour ChatGPT" rows="4">'+esc(voicePrompt())+'</textarea><div class="row wraprow">'+btn('copyPrompt(this)','Copier la consigne')+'<a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer" class="text">Ouvrir ChatGPT</a></div></details>'
+ return '<details id="voiceOption"><summary>Option externe · conversation libre avec ChatGPT</summary><p>Copie cette consigne, colle-la dans un nouveau chat et lance le mode vocal dans ChatGPT. La consigne contient ton niveau et la situation, sans tes réponses.</p><textarea readonly aria-label="Consigne pour ChatGPT" rows="4">'+esc(voicePrompt())+'</textarea><div class="row wraprow">'+btn('copyPrompt(this)','Copier la consigne')+'<a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer" class="text">Ouvrir ChatGPT</a></div></details>'
 }
 async function copyPrompt(el){
  let field=el.closest('details').querySelector('textarea');
@@ -180,12 +456,13 @@ function speechBox(){
  const can=window.SpeechRecognition||window.webkitSpeechRecognition;
  return `<div class="stack">
  <div class="voiceEntry">${can?btn('dictate()',ic('mic')+'Dicter en anglais','btn primary').replace('<button','<button id="dictate" aria-pressed="false"'):''}${btn('typeInstead()',can?'Micro du clavier':'Dicter avec le clavier','btn')}</div>
- <small class="voice-tip">${can?'La dictée du navigateur peut transmettre ta voix à son service vocal. Utilise des exemples fictifs.':'Active le clavier anglais et touche son micro pour dicter.'}</small>
+ <small class="voice-tip">${can?'Hors mode local, le navigateur peut transmettre ta voix à son service vocal. Utilise des exemples fictifs.':'Active le clavier anglais et touche son micro pour dicter.'}</small>
  <div id="dictStatus" role="status"></div>
+ ${localVoiceControl()}
  <textarea maxlength="1000" lang="en" id="reply" oninput="invalidate()" aria-label="Ta réponse" placeholder="Dicte ou écris ta réponse en anglais…" rows="3" spellcheck="false" autocorrect="off"></textarea>
  ${btn('correctMine()','Corriger ma réponse','btn primary')}
  ${window.epCloud?.ai&&qparts()[0]==='talk'?'<small>Option IA payante. Seul le texte de cet échange est envoyé à OpenAI quand tu touches ce bouton.</small>'+btn('askCoach(this)','Répondre avec l’IA','btn'):''}
- <small>Le correcteur intégré vérifie certaines formulations et les éléments attendus. Il peut manquer des erreurs ou des synonymes.</small>
+ <small>Le correcteur local reconnaît certaines formulations. Il peut manquer des erreurs ou des synonymes. Les réponses libres ne sont pas notées.</small>
  <details id="audioOnly"><summary>Enregistrer pour me réécouter</summary><div class="row wraprow">${btn('stopDictation(true);toggleMic()',ic('mic')+'M’enregistrer','btn').replace('<button','<button id="mic"')}<small>60 s · enregistrement temporaire sans transcription</small></div><div id="recording"></div></details>
  <div class="between wraprow">${btn('exampleOnly()','Voir un exemple','text')}${btn('spokenNext(false)','Passer','text')}</div>
  <div id="model" aria-live="polite" hidden></div></div>`
@@ -202,18 +479,31 @@ function nextActions(){
 }
 function getReply(){
  if(rec?.state==='recording'){toast('Arrête ton enregistrement avant de continuer.');return}
- if(listening){stopDictation();toast('Vérifie la transcription puis relance la correction.');return}
+ if(listening){
+  listening.advanceOnEnd=false;
+  stopDictation();toast('Vérifie la transcription puis relance la correction.');return
+ }
  const v=$('reply').value.trim();
  if(!norm(v)){dictStatus('Dicte ou écris une réponse en anglais pour obtenir une correction. Le bouton de réécoute ne transcrit pas ta voix.');$('reply').focus();return}
  stopAudio();invalidate();return v
+}
+function notesHTML(notes){return notes.length?'<ul>'+notes.map(n=>'<li>'+esc(n)+'</li>').join('')+'</ul>':''}
+function freeFeedbackHTML(c){
+ const grammar={recognized:'Construction reconnue.',error:'Vérifie les points ci-dessous.',unknown:'Aucune erreur repérée, mais la construction reste à vérifier.'};
+ const notes=notesHTML(c.notes);
+ const vocabulary=c.suggestions.map(t=>'<p><b>Vocabulaire (facultatif)</b> '+esc(t)+'</p>').join('');
+ const neutral=c.status==='neutral'?'<p>Tu peux continuer sans effet sur ta note ni sur ta maîtrise.</p>':'';
+ return '<p><b>Grammaire</b> '+grammar[c.grammar]+'</p>'+notes+
+  '<p><b>Consigne</b> '+esc(c.msg)+'</p>'+vocabulary+neutral
 }
 function correctMine(){
  const v=getReply();if(!v)return;
  dictStatus('');
  const task=feedbackInput(),c=localFeedback(v,task),edited=c.corrected!==editable(v);
- const notes=c.notes.length?'<ul>'+c.notes.map(n=>'<li>'+esc(n)+'</li>').join('')+'</ul>':task.kind!=='oral'?'<small>Aucune erreur reconnue par les règles disponibles.</small>':'';
+ const details=task.kind==='oral'?'<p>'+esc(c.msg)+'</p>'+notesHTML(c.notes):freeFeedbackHTML(c);
+ const tone=c.good?'':c.status==='neutral'?'neutral':'review';
  const phrase=task.kind==='oral'?'Phrase à répéter':edited?'Reformulation proposée':'Ta phrase';
- showFeedback(`<div class="coach ${c.good?'':'review'}"><h3>${esc(c.heading)}</h3><p>${esc(c.msg)}</p>${notes}<p><b>${phrase}</b></p><p class="rewrite" lang="en">${esc(c.corrected)}</p>${say(c.corrected,'',edited?'Écouter la reformulation':'Écouter la phrase')}</div>`+(task.kind==='oral'?'':exampleHTML(task))+nextActions())
+ showFeedback(`<div class="coach ${tone}"><h3>${esc(c.heading)}</h3>${details}<p><b>${phrase}</b></p><p class="rewrite" lang="en">${esc(c.corrected)}</p>${say(c.corrected,'',edited?'Écouter la reformulation':'Écouter la phrase')}</div>`+(task.kind==='oral'?'':exampleHTML(task))+nextActions())
 }
 async function askCoach(el){
  if(!window.epCloud?.ai)return;
