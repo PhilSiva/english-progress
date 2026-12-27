@@ -17,8 +17,8 @@ const progressSync=(()=>{
  }
  function panel(){
   const intro='<section class="panel pad stack"><h2>Synchroniser le PC et l’iPhone</h2>';
-  if(!configured())return intro+'<p>Pour la première connexion, prépare ton projet Firebase Spark et son compte English Progress.</p>'+
-   fold('Configurer Firebase','<p>Active la connexion par e-mail et configure Cloud Firestore avec les règles privées d’English Progress. Dans les paramètres du projet, copie ces deux valeurs de ton application Web.</p><a class="text" href="https://console.firebase.google.com/" target="_blank" rel="noopener noreferrer">Console Firebase '+ic('go')+'</a>'+
+  if(!configured())return intro+'<p>Pour la première connexion, prépare ton projet Firebase Spark et son compte SivaProgress.</p>'+
+   fold('Configurer Firebase','<p>Active la connexion par e-mail et configure Cloud Firestore avec les règles privées de SivaProgress. Dans les paramètres du projet, copie ces deux valeurs de ton application Web.</p><a class="text" href="https://console.firebase.google.com/" target="_blank" rel="noopener noreferrer">Console Firebase '+ic('go')+'</a>'+
    '<form class="stack" onsubmit="event.preventDefault();progressSync.setup(this)">'+
    '<label>Identifiant du projet (projectId)<input name="project" required pattern="[a-z][a-z0-9\\-]{4,28}[a-z0-9]" autocapitalize="none" spellcheck="false"></label>'+
    '<label>Clé Web publique (apiKey)<input name="webkey" required pattern="[a-zA-Z0-9_\\-]{30,80}" autocapitalize="none" spellcheck="false"></label>'+
@@ -31,7 +31,7 @@ const progressSync=(()=>{
   return intro+'<p>Connecte le même compte sur tes deux appareils. Firebase recevra tes progrès, fiches, rédactions et bilans de Léonie. Tes enregistrements audio restent temporaires.</p>'+
    '<form class="stack" onsubmit="event.preventDefault();progressSync.login(this)">'+
    '<label>Adresse e-mail<input type="email" name="email" autocomplete="username" required></label>'+
-   '<label>Mot de passe English Progress<input type="password" name="password" autocomplete="current-password" required></label>'+
+   '<label>Mot de passe SivaProgress<input type="password" name="password" autocomplete="current-password" required></label>'+
    '<label class="row"><input style="width:auto" type="checkbox" required>Activer la synchronisation automatique de mon profil avec Firebase sur cet appareil</label>'+
    '<button class="btn primary" type="submit">Me connecter</button></form>'+feedback+
    '<small>Projet · '+esc(config.projectId)+'</small>'+
@@ -206,7 +206,7 @@ const progressSync=(()=>{
    account=user;token=auth.idToken;expires=Date.now()+3300000;
    route()
   }catch{
-   status('Connexion impossible. Vérifie ton adresse, ton mot de passe English Progress et ta connexion Internet.')
+   status('Connexion impossible. Vérifie ton adresse, ton mot de passe SivaProgress et ta connexion Internet.')
   }finally{busy=false}
   if(account)await sync(true)
  }

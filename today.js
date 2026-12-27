@@ -13,11 +13,27 @@ function personalPlan(l,round){
  const priorities=topics.filter(t=>t.exercises.length&&(t.lv??l.lv)<=l.lv)
   .map(t=>t.exercises[0].code).slice(0,2);
  const pending=dailyMistakes(rows);
- const g=plan(l,round,true,[...new Set([...priorities,...pending])]);
+ // Keep recurring work first. Within the normal retries, favour the
+ // skill and level where enough different answers show a difficulty.
+ const needs=diagnosticSkills(rows,l.lv).filter(d=>!d.skill.self);
+ const targeted=pending.filter(code=>{
+  const ref=skillRef(code);
+  const band=ref&&needs.find(d=>d.skill===ref.skill)?.bands[ref.lv];
+  return band?.enough&&!band.met&&ref.lv<=l.lv
+ });
+ const g=plan(l,round,true,[...new Set([...priorities,...targeted,...pending])]);
  // The current lesson stays in the programme even when an earlier topic needs work.
  const gaps=pending.filter(k=>k.startsWith('gap:')&&lessons[k.split(':')[1]]?.lv<=l.lv)
   .sort((a,b)=>(S.journal[b]?.date||'').localeCompare(S.journal[a]?.date||''));
- const retry=priorities.find(k=>k.startsWith('gap:'))||gaps[0],focus=retry?Number(retry.split(':')[1]):l.id;
+ const topic=grammarTopics(l.lv,rows,topics)[0];
+ const retry=priorities.find(k=>k.startsWith('gap:'))||topic.misses[0]||gaps[0],focus=retry?Number(retry.split(':')[1]):l.id;
+ // Change only a fresh plan, never a started or paused attempt.
+ const base='gap:'+l.id+':'+(round?1:0);
+ const solved=c=>rows.find(r=>r.code===c)?.value===1;
+ if(!retry&&solved(base)){
+  const next=['gap:'+l.id+':3','gap:'+l.id+':4'].find(c=>!solved(c));
+  if(next)g.steps[g.steps.indexOf(base)]=next
+ }
  const vocabulary=g.steps.filter(k=>/^(card|word):/.test(k));
  const practice=g.steps.filter(k=>!/^(card|word|rule):/.test(k));
  const grammar=retry?['rule:'+focus,retry]:[];

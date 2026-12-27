@@ -171,7 +171,7 @@ function levelTabs(page,lv){
 }
 function dailyView(i){
  const lv=limit(Number(i),levels.length,S.lv);
- return pageHead('Parler au quotidien','Cinq échanges avec un interlocuteur guidé. Entraîne-toi sans quitter English Progress.','lab','Ateliers')+
+ return pageHead('Parler au quotidien','Cinq échanges avec un interlocuteur guidé. Entraîne-toi sans quitter SivaProgress.','lab','Ateliers')+
  levelTabs('daily',lv)+`<div class="panel list">${scenes.filter(s=>s.lv===lv).map(s=>rowLink('scene/'+s.id,'chat',s.id%6,s.title,s.goal+' · '+easeLabels[S.fluency[s.id]?.rating||0])).join('')}</div>
  <section class="panel pad stack">${link('sounds',ic('head')+' Les sons de l’anglais · 12 paires','btn')}<h2>Pour gagner en aisance</h2><p>Écoute une fois. Réponds à voix haute, ajoute un détail, puis retourne une question à ton interlocuteur. Rejoue la scène avec un imprévu, cette fois sans lire les indices.</p><small>Ces dialogues suivent un scénario. Les nouvelles voix dépendent de ton appareil. Tu peux aussi lire les répliques et parler sans microphone.</small></section>`
 }
@@ -211,7 +211,7 @@ function exchange(){
  <div id="partnerReply" aria-live="polite"></div>
  <div class="speakTurn"><h3>Parler sans dictée</h3><small>« M’enregistrer » permet de te réécouter sans transcription. Choisis ensuite la suite. L’audio disparaît à la réplique suivante.</small>
  <div class="row wraprow">${btn('stopDictation(true);toggleMic()',ic('mic')+'M’enregistrer','btn').replace('<button','<button id="mic"')}</div><div id="recording"></div></div>
- ${fold('Écouter et répéter un exemple','<p lang="en">'+esc(model)+'</p>'+say(model)+' '+say(model,'','Au ralenti',.75)+'<p>Répète en même temps que la voix, puis dis la même chose avec tes mots.</p>')}
+ ${fold('Écouter et répéter un exemple','<p lang="en">'+esc(model)+'</p>'+modelButton(model,'Écouter')+' '+say(model,'','Au ralenti',.75)+'<p>Répète en même temps que la voix, puis dis la même chose avec tes mots.</p>')}
  ${run.at===0?'<small>Sans transcription, indique le sens de ta réponse.</small><div class="row wraprow">'+btn('nextExchange(1)','Oui, plutôt','btn primary')+btn('nextExchange(-1)','Non, plutôt')+'</div>':''}
  ${btn('nextExchange(0)',last?'Terminer la scène':run.at?'J’ai répondu · suite':'Continuer avec mon texte','btn primary')}
  ${btn('nextExchange(null)','Passer cette réplique','text')}`
@@ -358,12 +358,6 @@ const contrasts=[
  ['cap','cab','Where is my cap?','Call a cab.','Compare la fin des deux mots. La voyelle avant le « b » de « cab » est généralement plus longue.'],
  ['walk','work','I walk in the park.','I work in a shop.','Écoute la différence de voyelle. Le « l » de « walk » est muet. La prononciation du « r » de « work » dépend de la voix.']
 ];
-function soundsView(){
- return '<div class="narrow">'+pageHead('Les sons de l’anglais','Écoute chaque paire, répète les phrases en même temps que la voix et compare ton enregistrement.','daily','Parler au quotidien')+
- '<section class="panel pad stack">'+contrasts.map(([a,b,x,y,note])=>fold(a+' / '+b,
- '<div class="row wraprow">'+say(a,'',a)+say(b,'',b)+'</div><p>'+esc(note)+'</p>'+[x,y].map(t=>'<p lang="en">'+esc(t)+'</p><div class="row wraprow">'+say(t)+say(t,'','Au ralenti',.75)+'</div>').join(''))).join('')+
- '<div class="row wraprow">'+btn('toggleMic()',ic('mic')+'M’enregistrer').replace('<button','<button id="mic"')+'</div><div id="recording"></div><small>Écoute comparative, sans note d’accent. L’enregistrement est temporaire et peut durer une minute.</small></section></div>'
-}
 
 // Five reusable phrases per conversation. Keep IDs stable when adding future scenes.
 const scenePhrases=`I'd love a tea|Un thé me ferait très plaisir

@@ -15,7 +15,7 @@ function skillRef(code){
  if(!skill)return null;
  if(skill.self)return /^(speak|write):[0-5]$/.test(code)?{skill,lv:Number(item)}:null;
  if(id==='word')return code==='word:'+item&&skillWords.has(item)?{skill,lv:skillWords.get(item)}:null;
- if(!/^(?:(?:read|listen):\d+|gap:\d+:[0-2])$/.test(code)||!lessons[item])return null;
+ if(!/^(?:(?:read|listen):\d+|gap:\d+:[0-4])$/.test(code)||!lessons[item])return null;
  return {skill,lv:lessons[item].lv}
 }
 // One result per question and local day. Merging the same export twice is harmless.
@@ -86,7 +86,8 @@ function skillTrend(skill,rows,previous,lv){
 function skillDashboard(period){
  const all=skillRows(period),past=period?skillRows(period,true):[];
  return '<section class="skillBoard" aria-labelledby="skillsHeading"><h2 id="skillsHeading">Mes six compétences</h2>'+
-  '<p>Ouvre une compétence pour faire le point et suivre son évolution. Ces repères sont indicatifs.</p>'+
+  '<div class="between wraprow skillIntro"><p>Ouvre une compétence pour suivre son évolution.</p>'+
+  link('diagnostic','Mon diagnostic · 30 jours '+ic('go'),'btn primary')+'</div>'+
   '<div class="skillGrid">'+skillList.map((s,i)=>{
    const rows=all.filter(r=>r.id===s.id);
    const lv=rows[0]?.lv,group=rows.filter(r=>r.lv===lv);
@@ -102,29 +103,43 @@ function skillDashboard(period){
     (best>=0&&best!==lv?'<small>Objectif atteint en '+levels[best]+'</small>':''),'panel skillCard')
   }).join('')+'</div><small>Dernier niveau travaillé sur la période. Les anciens scores sans niveau restent dans Mes résultats.</small></section>'
 }
-function skillQuestions(id,lv){
- if(id==='word')return shuffle(words.filter(w=>w.lv===lv)).slice(0,5).map(w=>'word:'+w.id);
- return shuffle(track(lv)).slice(0,5).map(l=>id+':'+l.id+(id==='gap'?':'+Math.floor(Math.random()*2):''))
+function skillQuestions(id,lv,period=30){
+ const latest=new Map();
+ for(const r of skillRows(period))if(r.id===id&&r.lv===lv&&!latest.has(r.code))latest.set(r.code,r.value);
+ // Complete the sample first, then revisit misses. Reserve the third gap for the exam.
+ const rank=code=>latest.get(code)??(latest.size<5?-1:0.5);
+ const pool=id==='word'?words.filter(w=>w.lv===lv).map(w=>'word:'+w.id):
+  track(lv).flatMap(l=>id==='gap'?[0,1,3].map(i=>'gap:'+l.id+':'+i):[id+':'+l.id]);
+ return shuffle(pool).sort((a,b)=>rank(a)-rank(b)).slice(0,5)
 }
-function startSkill(id,lv,period){
+function startSkill(id,lv,period,diagnostic=false){
  const skill=skillList.find(s=>s.id===id);
  if(!skill||skill.self||!levels[lv])return;
- drill(skillQuestions(id,lv),skill.name+' · '+levels[lv],skillURL(id,period,lv),'skill',{lv})
+ drill(skillQuestions(id,lv,period),skill.name+' · '+levels[lv],diagnostic?'diagnostic':skillURL(id,period,lv),'skill',{lv})
 }
-function saveSelfSkill(id,lv,period,rating){
+function saveSelfSkill(id,lv,period,rating,diagnostic=false){
  if(id==='write'&&!$('skillDraft').value.trim()){toast('Rédige ta réponse avant de faire le point.');$('skillDraft').focus();return}
  if(!recordSkill(id+':'+lv,rating))return toast('Autoévaluation non enregistrée. Vérifie le stockage.');
- go(skillURL(id,period,lv));toast('Autoévaluation enregistrée pour aujourd’hui.')
+ go(diagnostic?'diagnostic':skillURL(id,period,lv));toast('Autoévaluation enregistrée pour aujourd’hui.')
 }
-function selfSkillTask(s,lv,period){
+function selfSkillTask(s,lv,period,diagnostic=false){
  const oral=s.id==='speak',l=track(lv)[Number(day().slice(-2))%6];
  const task=oral?l.task:writingPrompts[l.id];
+ const criteria=[
+  'Donne une information simple dans une phrase complète.',
+  'Ajoute un détail et relie deux idées avec « and », « but » ou « because ».',
+  'Développe ta réponse avec une raison et un exemple concret.',
+  'Compare deux possibilités et explique ta préférence.',
+  'Nuance ton avis et adapte ton registre à ton interlocuteur.',
+  'Exprime une réserve avec précision et reformule une idée ambiguë.'
+ ];
  return '<section class="panel pad stack"><h2>Défi du jour · '+levels[lv]+'</h2><p>'+esc(task)+'</p>'+
   (oral?'<p>Réponds à voix haute. Peux-tu développer ta réponse sans lire un modèle ni traduire chaque mot ?</p>':
    '<label>Ton brouillon en anglais<textarea id="skillDraft" lang="en" rows="4" maxlength="3000"></textarea></label><p>As-tu traité chaque point avec un ton adapté et des phrases bien reliées ?</p>')+
+  '<p><b>Repère '+levels[lv]+'</b> · '+criteria[lv]+'</p>'+
   '<small>Seul ton ressenti est enregistré. '+(oral?'Le micro reste éteint.':'Le brouillon disparaît en quittant cette page ou en validant.')+' Aucun effet sur tes notes.</small>'+
   '<fieldset class="skillRating"><legend>Comment as-tu réalisé cette tâche ?</legend>'+
-  [1,2,3].map(n=>btn("saveSelfSkill('"+s.id+"',"+lv+","+period+","+n+")",skillRatings[n])).join('')+'</fieldset></section>'
+  [1,2,3].map(n=>btn("saveSelfSkill('"+s.id+"',"+lv+","+period+","+n+","+diagnostic+")",skillRatings[n])).join('')+'</fieldset></section>'
 }
 function skillActivity(s,period){
  const start=period?day(1-period):'',inPeriod=d=>d>=start&&d<=day();
@@ -156,12 +171,15 @@ function skillHistoryView(s,rows,period){
    '<p>Ton premier résultat apparaîtra ici.</p>')+'</section>'
 }
 function skillView(part){
- const [id,periodText,levelText]=String(part).split('-');
+ const [id,periodText,levelText,mode]=String(part).split('-');
  const s=skillList.find(item=>item.id===id);
  if(!s)return progress();
  const period=['7','30','90','0'].includes(periodText)?Number(periodText):30;
  const rows=skillRows(period).filter(r=>r.id===id);
  const lv=limit(Number(levelText),levels.length,rows[0]?.lv??S.lv);
+ if(s.self&&mode==='defi')return '<div class="narrow skills">'+
+  pageHead(s.name,'Autoévaluation hors note','diagnostic','Mon diagnostic')+
+  selfSkillTask(s,lv,period,true)+link(skillURL(id,period,lv),'Choisir un autre niveau '+ic('go'))+'</div>';
  const group=rows.filter(r=>r.lv===lv);
  const score=s.self?null:skillScore(group);
  const trend=period?skillTrend(s,group,skillRows(period,true),lv):'';
@@ -182,5 +200,5 @@ function skillView(part){
   '</section>'+(s.self?selfSkillTask(s,lv,period):'')+
   skillHistoryView(s,rows,period)+
   '<section class="panel pad stack"><h2>Pratique sur la période</h2><p>'+skillActivity(s,period)+'</p>'+
-  link(s.route+'/'+lv,'Ouvrir l’atelier '+ic('go'))+'</section></div>'
+  link(s.route+'/'+lv,'Ouvrir l’atelier '+ic('go'))+'</section>'+link('diagnostic','Mon diagnostic · 30 jours '+ic('go'))+'</div>'
 }

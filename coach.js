@@ -205,7 +205,11 @@ function languageCheck(raw,conversation=false){
  fix(/\b(I|we|you|they) has\b/gi,'$1 have','Après I, we, you et they, utilise « have ».');
  fix(/\b(He|She|It) have\b/gi,'$1 has','Après he, she et it, utilise « has ».');
  fix(/\b(He|She|It) don\x27t\b/gi,"$1 doesn't",'Après he, she et it, utilise « doesn’t ».');
- fix(/\b(he|she|it) (work|manage|check|help|live|take)\b/gi,'$1 $2s','Au présent simple, ajoute un s avec he, she ou it.');
+ fix(/\b(doesn't|does not) (likes|works|plays|needs|wants|speaks|knows)\b/gi,(_,aux,v)=>aux+' '+v.slice(0,-1),'Après does not, le verbe reste à la forme de base.');
+ fix(/(^|[.!?]\s+)(he|she|it) (go|do)(?= (?:to|home|the|my|our|his|her)\b)/gi,'$1$2 $3es','Au présent simple, go et do prennent -es à la troisième personne du singulier.');
+ fix(/\b(look|looking|looks) forward to (hear|meet|see|work|speak)(?= (?:from|you|with|to|him|her|them)\b)/gi,'$1 forward to $2ing','Dans look forward to, to est une préposition. Le verbe suivant prend -ing.');
+ fix(/\b(I|we|they|you) (?:did not|didn't) (bought|sent|met|wrote|left)\b/gi,(_,person,v)=>person+" didn't "+({bought:'buy',sent:'send',met:'meet',wrote:'write',left:'leave'})[v.toLowerCase()],'Did porte le passé. Utilise la base verbale.');
+ fix(/(^|[.!?]\s+|(?:and|but|because|so) )(he|she|it) (work|manage|check|help|live|take)\b/gi,'$1$2 $3s','Au présent simple, ajoute un s avec he, she ou it.');
  fix(/\b(we|they|you) is\b/gi,'$1 are','Avec we, they et you, utilise « are ».');
  fix(/\b(he|she|it) are\b/gi,'$1 is','Avec he, she et it, utilise « is ».');
  fix(/\bI(?: am|'m) (work|manage|handle|speak|live|check|want|need|know|have|like|enjoy)\b/gi,'I $1','Pour une habitude, utilise le présent simple, par exemple « I work ».');
@@ -221,7 +225,7 @@ function languageCheck(raw,conversation=false){
  fix(/\binterested (?:by|on|for)\b/gi,'interested in','La tournure habituelle est « interested in ».');
  fix(/\bresponsible (?:of|to manage)\b/gi,x=>/manage/i.test(x)?'responsible for managing':'responsible for','Utilise « responsible for » suivi d’un nom ou d’un verbe en -ing.');
  fix(/\bI (want|would like|need) (work|learn|join|become|apply|improve|help)\b/gi,'I $1 to $2','Avant ce verbe, ajoute « to ».');
- fix(/\bdiscuss about\b/gi,'discuss','« Discuss » prend un complément direct, sans « about ».');
+ fix(/\b(discuss|discussed|discussing|discusses) about (?=the |a |our |this |my |your )/gi,'$1 ','« Discuss » prend un complément direct, sans « about ».');
  fix(/\b(informations|advices|equipments)\b/gi,x=>x.slice(0,-1),'Information, advice et equipment sont indénombrables en anglais courant.');
  fix(/\b(\d+|two|three|four|five|six|seven|eight|nine|ten) year of experience\b/gi,(full,n)=>+n===1?full:n+' years of experience','Utilise « years » au pluriel après plusieurs années.');
  corrected=corrected.charAt(0).toUpperCase()+corrected.slice(1);

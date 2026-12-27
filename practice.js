@@ -59,7 +59,8 @@ function startPlacement(){
 function placementView(){
  return '<div class="narrow">'+pageHead('Test d’orientation','Trouve un point de départ de A1 à C2.','settings','Mon profil')+
  '<div class="panel pad stack">'+tile('target',1)+'<h2>8 à 48 questions</h2><p>Chaque série vérifie la grammaire, la lecture et le vocabulaire. Avec au moins 6 bonnes réponses sur 8, tu accèdes à la suivante. Tu peux choisir « Je ne sais pas ».</p><p>Ce repère ne mesure pas ton aisance orale et ne délivre pas de certification.</p>'+
- btn('startPlacement()','Commencer le test'+ic('go'),'btn primary')+link('settings','Choisir mon niveau moi-même')+'</div></div>'
+ btn('startPlacement()','Commencer le test'+ic('go'),'btn primary')+link('settings','Choisir mon niveau moi-même')+
+ link('diagnostic','Diagnostic des six compétences '+ic('go'))+'</div></div>'
 }
 function reviews(){
  const errors=sortedMistakes(),pending=due();
@@ -87,18 +88,19 @@ function group(type,lv,mode){
 }
 function studioView(i){
  let lv=limit(Number(i),levels.length,S.lv),[kind,title,sub,ico]=studio.find(x=>x[0]===page);
- let header=pageHead(title,sub+'.','lab','Ateliers')+(kind==='oral'?link('sounds','Travailler les sons de l’anglais','btn'):'');
+ if(kind==='grammar')return grammarView(lv);
+ let header=pageHead(title,sub+'.','lab','Ateliers')+(kind==='oral'||kind==='listen'?link('sounds','Sons et rythme · comparer ma voix','btn'):'');
  let tabs=`<div class="tabs">${levels.map((s,j)=>link(kind+'/'+j,s,lv===j?'on':'')).join('')}</div>`;
- if(['listen','grammar','read'].includes(kind)){
-  let tag=kind==='grammar'?'gap':kind;
-  return header+tabs+`<div class="panel list">${track(lv).map(l=>rowButton('single('+l.id+')',ico,l.id%6,kind==='grammar'?l.topic:l.title,kind==='grammar'?l.title:kind==='read'?'Texte et question':'Audio et question')).join('')}</div>`+(kind==='listen'?`<div class="panel pad"><h2>Écoute des mots</h2><p>10 extraits parmi ${words.filter(w=>clipMap.has(w.term)).length} mots et expressions.</p>${btn("group('listen',0,'audio')",'Écouter les mots','btn primary')}</div>`:'')
+ if(['listen','read'].includes(kind)){
+  return header+tabs+`<div class="panel list">${track(lv).map(l=>rowButton('single('+l.id+')',ico,l.id%6,l.title,kind==='read'?'Texte et question':'Audio et question')).join('')}</div>`+(kind==='listen'?`<div class="panel pad"><h2>Écoute des mots</h2><p>10 extraits parmi ${words.filter(w=>clipMap.has(w.term)).length} mots et expressions.</p>${btn("group('listen',0,'audio')",'Écouter les mots','btn primary')}</div>`:'')
  }
  return header+tabs+`<div class="panel list">${rowButton("group('"+kind+"',"+lv+",'level')",ico,1,'Sélection '+levels[lv],activeWords(lv).length+' fiches disponibles · 10 au maximum') }${rowButton("group('"+kind+"',"+lv+",'theme')",'bag',3,fields[S.field].name,'Tous niveaux · 10 fiches au maximum')}${rowButton("group('"+kind+"',"+lv+",'all')",'cards',2,'Toute la bibliothèque','10 fiches au hasard')}</div>`
 }
 function single(id){
- let l=lessons[id];drill(page==='grammar'?['rule:'+id,'gap:'+id+':0','gap:'+id+':1']:[page+':'+id],l.title,page+'/'+l.lv)
+ let l=lessons[id];drill([page+':'+id],l.title,page+'/'+l.lv)
 }
 function practiceView(i){
+ if(page==='diagnostic')return diagnosticView();
  if(page==='skill')return skillView(i);
  if(page==='placement')return placementView();
  if(page==='review')return reviews();
@@ -149,7 +151,7 @@ function exercise(){
  else if(kind==='talk')body=talkBody();
  else if(['oral','say'].includes(kind)){
   let model=w?w.example:l.model,tr=w?w.exampleFr:l.tr;
-  body=pill('Expression orale')+'<h2>'+esc(w?'Écoute et répète la phrase':l.task)+'</h2>'+(w?`<div class="example" lang="en">${esc(model)}</div>${say(model)}${fr(tr)}`:'')+speechBox(model,tr);
+  body=pill('Expression orale')+'<h2>'+esc(w?'Écoute et répète la phrase':l.task)+'</h2>'+(w?`<div class="example" lang="en">${esc(model)}</div>${modelButton(model,'Écouter')}${fr(tr)}`:'')+speechBox(model,tr);
  }else{
   if(!question)question=makeQuestion(kind,id,n);
   body=questionBody(question)
@@ -176,7 +178,7 @@ function makeQuestion(kind,id,n){
  let l=lessons[id],w=by(id);
  if(kind==='place'){let [ask,o,why]=placement[id];return {label:'Orientation',ask,opts:o.split('/'),why}}
  if(kind==='gap'){
-  let g=l.gaps[n];return {label:'Grammaire',ask:g.q,opts:g.opts,why:l.rule,model:g.example,tr:g.fr}
+  return grammarQuestion(l,n)
  }
  if(kind==='read')l=reading[id];
  if(kind==='listen'||kind==='read'){
@@ -185,10 +187,10 @@ function makeQuestion(kind,id,n){
   return {label:kind==='listen'?'Écoute':'Lecture',ask:l.prompt,opts:l.opts,model:l.text,tr:l.trans,before:kind==='read'?`<div class="example" lang="en">${esc(l.text)}</div>`:audio+help}
  }
  if(kind==='word'){
-  let audio=run?.type==='audio',candidates=shuffle(words.filter(a=>a.id!==w.id&&(audio?clipMap.has(a.term):a.lv===w.lv)));
-  if(candidates.length<3)candidates=shuffle(words.filter(a=>a.id!==id));
-  let opts=[w.term,...candidates.filter(x=>norm(x.term)!==norm(w.term)).slice(0,3).map(x=>x.term)];
-  return {label:audio?'Écoute':'Vocabulaire',ask:audio?'Quel mot ou groupe de mots entends-tu ?':w.definitionFr||w.definition,opts,why:w.definition,model:w.example,tr:w.exampleFr,wid:w.id,before:audio?say(w.term,w.id,'Écouter l’extrait'):''}
+  const audio=run?.type==='audio',opts=vocabularyChoices(w,audio);
+  const ask=audio?'Quel mot ou groupe de mots entends-tu ?':w.kind?w.definitionFr+' · '+w.definition:w.definitionFr||w.definition;
+  const why=w.kind?w.definitionFr+(vocabularyNear(w)?' · Sens proche · '+vocabularyNear(w):''):w.definition;
+  return {label:audio?'Écoute':'Vocabulaire',ask,opts,why,model:w.example,tr:w.exampleFr,wid:w.id,before:audio?say(w.term,w.id,'Écouter l’extrait'):''}
  }
  if(kind==='verb'){
   let v=verbs[id],past=Number(n)===1;
@@ -200,6 +202,7 @@ function makeQuestion(kind,id,n){
 function questionBody(q){
  const [kind]=qparts();
  let out=`${pill(q.label)}<h2>${esc(q.ask)}</h2>${q.before||''}${['dict','listen','word'].includes(kind)?soundHelp():''}`;
+ if(q.writing)return out+grammarInput(q);
  if(q.opts){
   if(!q.order)q.order=shuffle(q.opts.map((_,i)=>i));
   const skip=run.type==='skill'&&kind==='listen'?btn('advance(null)','Passer si le son est indisponible','text'):'';
@@ -242,6 +245,10 @@ function finishAnswer(ok){
  }
  $('choices').querySelectorAll('button,input').forEach(b=>b.disabled=true);
  $('answer').innerHTML=`<div class="notice ${ok?'good':'bad'}"><b>${ok?'Bonne réponse !':'Réponse attendue · '+esc(q.opts?.[0]||q.accept?.join(' / '))}</b>${q.why?'<p>'+esc(q.why)+'</p>':''}${q.model?'<p lang="en">'+esc(q.model)+'</p>'+fr(q.tr)+say(q.model):''}</div>${nextBtn('',"advance("+Number(ok)+")")}`;
+ if(['word','sort','dict'].includes(qparts()[0])){
+  const source=vocabularySource(by(qparts()[1]));
+  if(source)$('answer').innerHTML+=source
+ }
  $('answer').scrollIntoView({block:'nearest'})
 }
 function spokenNext(practised){
@@ -272,11 +279,11 @@ function summary(){
   const lv=run.lv;
   extra='<div class="panel pad">'+levels.slice(0,lv+1).map((name,i)=>'<div class="between"><b>'+name+'</b><span>'+run.results.slice(i*8,i*8+8).filter(Boolean).length+' / 8</span></div>').join('')+'</div>';
   t='Niveau conseillé · '+levels[lv];message=goals[lv]+'. Ce point de départ est modifiable. Il ne certifie pas ton niveau oral.';
-  actions=btn('useLevel('+lv+')','Choisir '+levels[lv],'btn primary')+link('settings','Autre niveau')
+  actions=btn('useLevel('+lv+')','Choisir '+levels[lv],'btn primary')+link('settings','Autre niveau')+link('diagnostic','Diagnostic des six compétences')
  }else if(run.type==='skill'){
   t=run.title;
   message=(n<5?'Bilan incomplet. Les questions passées ne comptent pas.':right>=4?'Objectif atteint sur cette série.':'Revois les réponses avant de réessayer.')+' Ce bilan ne valide aucune étape du parcours.';
-  actions=link(run.parent,'Voir mon évolution','btn primary')
+  actions=link(run.parent,run.parent==='diagnostic'?'Revoir mon diagnostic':'Voir mon évolution','btn primary')
  }else if(run.type==='exam'){
   let ok=right>=8;t=ok?'Bilan réussi !':'Encore un peu de pratique';
   message=ok?(run.lv<levels.length-1?'Le parcours '+levels[run.lv+1]+' est prêt.':'Tu peux consolider ton C2 en changeant de domaine et en reprenant les activités difficiles.'):'Revois tes erreurs et retente le bilan. L’objectif est de 8 sur 10.';
@@ -286,6 +293,10 @@ function summary(){
   t=ok?'Étape validée !':'Étape à reprendre';
   message=(ok?'Tes révisions se préparent automatiquement.':'Reprends les exercices pour atteindre 70 %.')+' Les cartes et l’expression libre ne comptent pas dans la note.';
   actions=!ok?btn('guided('+run.unit+','+run.round+')','Reprendre cette étape','btn primary'):countDone(lv)===12&&!S.tests[lv]?btn('startExam('+lv+')','Passer le bilan','btn primary'):link('path/'+lv,'Voir le parcours','btn primary')
+ }else if(run.type==='grammar'){
+  const next=grammarTopics(run.lv)[0];
+  t='Grammaire · '+levels[run.lv];message='Prochaine notion conseillée · '+levels[next.l.lv]+' · '+next.l.topic;
+  actions=btn('grammarStart('+next.l.id+','+run.lv+')','Continuer à pratiquer','btn primary')
  }else if(run.history){
   t='Simulation terminée';message='Compare tes réponses aux exemples. Pour progresser, recommence en donnant un détail supplémentaire.';
   extra=run.history.map((a,i)=>`<div class="example"><b>${esc(run.lines[i][0])}</b><p>${esc(a)}</p>${fold('Réponse possible',esc(run.lines[i][2])+'<p>'+esc(run.lines[i][3])+'</p>')}</div>`).join('')

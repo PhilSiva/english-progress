@@ -19,6 +19,7 @@ function pausedList(){
 }
 function cleanExtras(s,raw,validCode,parseGuided){
  mergeSkillHistory(s,raw.skillHistory);
+ mergeMissions(s,raw.missions);
  if(raw.tutor!==undefined)s.tutor=mergeReports([],raw.tutor);
  mergeCorrectionDates(s,raw.correctionDates);
  s.time={};
@@ -108,6 +109,7 @@ function mergeAttempt(result,g){
 function combineBackup(local,incoming){
  const result=clean(JSON.parse(JSON.stringify(local)));
  mergeSkillHistory(result,incoming.skillHistory);
+ mergeMissions(result,incoming.missions);
  if(incoming.tutor)result.tutor=mergeReports(result.tutor||[],incoming.tutor);
  mergeCorrectionDates(result,incoming.correctionDates);
  for(const [d,n] of Object.entries(incoming.time))result.time[d]=Math.max(result.time[d]||0,n);
@@ -150,7 +152,7 @@ function combineBackup(local,incoming){
 // Estimate only active practice time. Background and long idle gaps are ignored.
 let previousAction=null,unsavedSeconds=0;
 function trackPractice(now=Date.now()){
- const practising=!document.hidden&&((page==='run'&&run&&!end())||page==='compose'||page==='sounds'||(page==='leonie'&&!!$('correctionForm')));
+ const practising=!document.hidden&&((page==='run'&&run&&!end())||page==='compose'||page==='mission'||page==='immersion'||page==='sounds'||(page==='leonie'&&!!$('correctionForm')));
  if(practising&&previousAction!==null){
   const elapsed=(now-previousAction)/1000;
   if(elapsed>0&&elapsed<=90){

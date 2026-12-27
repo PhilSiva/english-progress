@@ -83,14 +83,14 @@ function conversationPriority(){
  return queue.find(c=>c.key===key)||correctionForConversation()
 }
 function simulationPrompt(s,lv,skill,twist,domain){
- return ['Simulation English Progress · '+s.title+'. Ton rôle, Léonie · '+s.role+'.',
+ return ['Simulation SivaProgress · '+s.title+'. Ton rôle, Léonie · '+s.role+'.',
   'Ma situation fictive · '+s.context+' Mon objectif · '+s.goal,
   ...(s.work&&domain?['Adapte le vocabulaire au domaine « '+domain+' » en gardant ces faits.']:[]),
   'Ouvre directement par « '+s.question+' » puis réagis à mes réponses, une question à la fois. Ne joue pas mes répliques. Utilise des détails fictifs.',
   simulationLevels[lv],simulationSkills[skill],
   twist?'Après ma deuxième réponse, introduis cet imprévu sans l’annoncer à l’avance · '+s.twist+' Laisse-moi trouver une solution.':
    'Guide-moi par étapes sans ajouter de complication. Si je bloque, donne un indice avant tout exemple.',
-  'Après environ cinq échanges, conclus la scène. Dis brièvement en français ce que j’ai réussi par rapport à mon objectif et ce qui reste à essayer. Propose alors « Tu veux ton bilan English Progress ? » et attends ma réponse.',
+  'Après environ cinq échanges, conclus la scène. Dis brièvement en français ce que j’ai réussi par rapport à mon objectif et ce qui reste à essayer. Propose alors « Tu veux ton bilan SivaProgress ? » et attends ma réponse.',
   'Si j’accepte, utilise le format ep 1 habituel, indique « '+s.title+' » dans sujet et donne un défi concret dans objectif. Aucune note.'].join('\n')
 }
 function simulationPanel(s,lv){
