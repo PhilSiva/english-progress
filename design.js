@@ -15,18 +15,9 @@ function studioArt(icon,i){
 function studioCards(max=studio.length,items=studio){
  return '<div class="studio">'+items.slice(0,max).map(([to,title,sub,ico])=>{
   const tone=studio.findIndex(s=>s[0]===to)%6;
-  return link(to,'<div class="between">'+studioArt(ico,tone)+ic('right')+'</div><b>'+esc(title)+'</b><small>'+esc(sub)+'</small>','panel studioitem tone'+tone)
+  const card=link(to,'<div class="between">'+studioArt(ico,tone)+ic('right')+'</div><b>'+esc(title)+'</b><small>'+esc(sub)+'</small>','panel studioitem tone'+tone);
+  return items===studio?card:planner.item(to,card)
  }).join('')+'</div>'
-}
-function filterStudios(value){
- const query=norm(value);
- let n=0;
- for(const el of document.querySelectorAll('.workshops .studioitem')){
-  el.hidden=!norm(el.textContent).includes(query);
-  if(!el.hidden)n++
- }
- for(const section of document.querySelectorAll('.workshops section'))section.hidden=!section.querySelector('.studioitem:not([hidden])');
- $('studioMatch').textContent=n?n+' atelier'+(n===1?'':'s'):'Aucun atelier trouvé. Essaie un autre mot.'
 }
 function labs(){
  const groups=[['En situation',['immersion','business','daily','interview','dialog','advanced']],
@@ -35,7 +26,7 @@ function labs(){
   ['Lire et écrire',['grammar','write','read','sort','coach']],
   ['Mémoriser et réviser',['quiz','cards','verbs','review']]];
  return pageHead('Ateliers','Choisis une compétence à travailler à ton rythme.')+
-  '<div class="workshops"><div class="between wraprow"><input type="search" aria-label="Rechercher un atelier" placeholder="Rechercher un atelier…" oninput="filterStudios(this.value)"><small id="studioMatch" role="status">'+studio.length+' ateliers</small></div>'+
+  planner.filters()+'<div class="workshops"><div class="between wraprow"><input type="search" aria-label="Rechercher un atelier" placeholder="Rechercher un atelier…" id="studioSearch"><small id="studioMatch" role="status">'+studio.length+' ateliers</small></div>'+
   groups.map(([title,keys])=>'<section>'+bar(title)+studioCards(studio.length,keys.map(key=>studio.find(s=>s[0]===key)).filter(Boolean))+'</section>').join('')+'</div>'+
   bar('Personnaliser ma pratique')+'<div class="panel list">'+rowLink('fields','bag',3,'Explorer les 13 thèmes',fields[S.field].name)+rowLink('placement','target',1,'Test d’orientation','8 à 48 questions, de A1 à C2')+'</div>'
 }

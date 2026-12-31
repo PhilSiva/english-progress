@@ -16,31 +16,49 @@ function mergeMissions(profile,raw){
   const dates=v.days.filter(d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d);
   profile.missions??={};
   const old=profile.missions[id];
-  profile.missions[id]={at:Math.max(old?.at||0,v.at),step:old&&old.at>=v.at?old.step:v.step,days:[...new Set([...(old?.days||[]),...dates])].sort()}
+  // Un cycle se termine au dernier tour. Les versions antérieures comptent
+  // au moins un cycle par journée achevée, sans inventer d'ordre entre appareils.
+  const next={at:v.at,step:v.step,days:[...new Set(dates)].sort()};
+  if(Number.isSafeInteger(v.cycle)&&v.cycle>=0)next.cycle=v.cycle;
+  if(Number.isSafeInteger(v.clock)&&v.clock>0)next.clock=v.clock;
+  if(m.delay&&v.step&&calendarDate(v.started))next.started=v.started;
+  if(!old){profile.missions[id]=next;continue}
+  const cycles=m=>m.cycle??m.days.length;
+  const delta=cycles(next)-cycles(old)||Number(!!next.started)-Number(!!old.started)||next.step-old.step||compareStamp(next,old)||
+   (next.started||'').localeCompare(old.started||'');
+  const days=[...new Set([...old.days,...next.days])].sort();
+  const cycle=Math.max(cycles(old),cycles(next));
+  const winner={...(delta>0?next:old),days};
+  if(old.cycle!==undefined||next.cycle!==undefined||days.length!==cycle)winner.cycle=cycle;
+  profile.missions[id]=winner
  }
 }
 function missionList(section,lv){
  return [...missions.values()].filter(m=>m.section===section&&(lv===undefined||lv===m.lv))
 }
 function missionStatus(m){
- const v=S.missions?.[m.id];
- return v?.step?'Reprendre · '+(v.step+1)+' / '+m.turns.length:v?.days.length?'Terminé · '+skillDate(v.days.at(-1)):m.turns.length+' tours'
+ const v=S.missions?.[m.id],step=objectives.step(m);
+ if(m.delay&&!objectives.completed(m.lv,m.delay)&&!step)return 'Bilan à faire · J+'+m.delay;
+ return step?'Reprendre · '+(step+1)+' / '+m.turns.length:v?.days.length?'Terminé · '+skillDate(v.days.at(-1)):m.turns.length+' tours'
 }
 function missionRow(m){
  return rowLink('mission/'+m.id,m.section==='business'?'bag':'chat',m.lv,esc(m.title),levels[m.lv]+' · '+missionStatus(m))
 }
-function missionCatalogue(section){
- return pageHead(missionNames[section],'Entraîne-toi avec des situations fictives. Les réponses restent hors note.','lab','Ateliers')+
+function missionCatalogue(section){ 
+ const more=section==='business'?link('raf','9 situations de finance et gestion en ONG','btn primary'):section==='raf'?link('business','Anglais professionnel'):'';
+ return pageHead(missionNames[section],'Entraîne-toi avec des situations fictives. Les réponses restent hors note.','lab','Ateliers')+more+
   '<div class="panel list">'+missionList(section).map(missionRow).join('')+'</div>'
 }
 let mailParts=[];
 function missionView(id){
  const m=missions.get(id);
  if(!m)return labs();
- const i=S.missions?.[id]?.step||0,t=m.turns[i];
- const back=m.section==='advanced'?'advanced/'+m.lv:m.section;
+ if(!objectives.available(m))return pageHead('Rappel à J+'+m.delay,'Termine les étapes précédentes puis attends l’échéance du bilan.','goals/'+m.lv,'Mes objectifs');
+ const i=objectives.step(m),t=m.turns[i];
+ const back=m.section==='goals'?'goals/'+m.lv:m.section==='advanced'?'advanced/'+m.lv:m.section;
  return '<div class="narrow">'+pageHead(m.title,m.brief,back,missionNames[m.section])+
   '<section class="panel pad stack missionBox"><div class="between">'+pill(levels[m.lv]+' · '+esc(m.skill))+'<b>'+(i+1)+' / '+m.turns.length+'</b></div>'+meter(i+1,m.turns.length)+
+  (m.text?fold('Lire le dossier · '+levels[m.lv],'<p lang="en">'+esc(m.text)+'</p>'+say(m.text,'','Écouter le dossier')):'')+
   '<div class="bubble"><h2 lang="en">'+esc(t.ask)+'</h2><div class="row wraprow">'+say(t.ask,'','Écouter')+say(t.ask,'','Au ralenti',.78)+'</div></div>'+
   '<p>'+esc(t.hint)+'</p><label>Ta réponse en anglais<textarea id="missionText" rows="'+(id==='email'?6:3)+'" maxlength="2400" placeholder="Your turn…" lang="en" spellcheck="false" oninput="document.getElementById(\'missionReview\').innerHTML=\'\'"></textarea></label>'+
   '<div class="row wraprow">'+btn('missionReview()','Relire ma réponse')+btn('toggleMic()',ic('mic')+'M’enregistrer').replace('<button','<button id="mic"')+'</div>'+
@@ -62,21 +80,28 @@ function missionReview(){
 }
 function missionNext(id,i,button){
  const m=missions.get(id),old=S.missions,prev=old?.[id],date=day();
- if(!m||page!=='mission'||part!==id||i!==(prev?.step||0)||button.disabled)return;
+ if(!m||page!=='mission'||part!==id||i!==objectives.step(m)||button.disabled)return;
+ if(!objectives.available(m))return toast('Ce bilan n’est pas encore disponible.');
  if(stopSaving)return toast('Sauvegarde suspendue. Ta réponse reste à l’écran.');
  button.disabled=true;
  const step=(i+1)%m.turns.length,days=new Set(prev?.days||[]),hadDay=!!S.log[date];
  if(!step)days.add(date);
- S.missions={...old,[id]:{at:Date.now(),step,days:[...days].sort()}};
+ const cycle=(prev?.cycle??prev?.days.length??0)+Number(!step);
+ const next={...nextStamp(prev),step,cycle,days:[...days].sort()};
+ if(m.delay&&step)next.started=i?prev.started:date;
+ S.missions={...old,[id]:next};
  stat();
  if(!save()){
   if(old)S.missions=old;else delete S.missions;
   if(!hadDay)delete S.log[date];
   button.disabled=false;return toast('Progression non enregistrée. Réessaie.')
  }
- if(id==='email')mailParts[i]=$('missionText').value.trim();
+ if(id==='email'){
+  if(step)mailParts[i]=$('missionText').value.trim();
+  else mailParts=[];
+ }
  if(step)route();
- else {go(m.section==='advanced'?'advanced/'+m.lv:m.section);toast('Situation terminée · '+m.title)}
+ else {go(m.section==='goals'?'goals/'+m.lv:m.section==='advanced'?'advanced/'+m.lv:m.section);toast('Situation terminée · '+m.title)}
 }
 missionSet('business',`
 meeting|B1|Animer une réunion|Tu as 15 minutes pour décider de la date de lancement avec deux collègues.|Animation

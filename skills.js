@@ -29,21 +29,34 @@ function mergeSkillHistory(profile,history){
    if(!ref||!Number.isSafeInteger(entry?.at)||entry.at<0||
       !(ref.skill.self?[1,2,3]:[0,1]).includes(entry.value))continue;
    const existing=profile.skillHistory?.[date]?.[code];
-   if(existing&&existing.at>=entry.at)continue;
+   const next={value:entry.value,at:entry.at};
+   if(progressId(entry.eventId))next.eventId=entry.eventId;
+   if(Number.isSafeInteger(entry.clock)&&entry.clock>0)next.clock=entry.clock;
+   if(existing){
+    const diff=compareStamp(existing,next)||existing.value-next.value||
+     (existing.eventId||'').localeCompare(next.eventId||'');
+    if(diff>=0)continue
+   }
    profile.skillHistory??={};
    profile.skillHistory[date]??={};
-   profile.skillHistory[date][code]={value:entry.value,at:entry.at}
+   profile.skillHistory[date][code]=next
   }
  }
 }
-function recordSkill(code,value,label){
+function recordSkill(code,value,label,answer=null,defer=false){
  const ref=skillRef(code);
  if(stopSaving||!ref||!(ref.skill.self?[1,2,3]:[0,1]).includes(value)||
     (!ref.skill.self&&ref.skill.label!==label))return false;
  const date=day(),old=S.skillHistory;
- const rows={...old?.[date],[code]:{value,at:Date.now()}};
+ let previous=old?.[date]?.[code];
+ if(ref.skill.self)for(const rows of Object.values(old||{})){
+  const row=rows[code];
+  if(row&&(!previous||compareStamp(row,previous)>0))previous=row
+ }
+ const stamp=answer||nextStamp(previous);
+ const rows={...old?.[date],[code]:{value,...stamp}};
  S.skillHistory={...old,[date]:rows};
- if(save())return true;
+ if(defer||save())return true;
  if(old)S.skillHistory=old;else delete S.skillHistory;
  return false
 }
@@ -56,7 +69,7 @@ function skillRows(period,previous=false){
    if(ref)rows.push({code,date,id:ref.skill.id,lv:ref.lv,...r})
   }
  }
- return rows.sort((a,b)=>b.date.localeCompare(a.date)||b.at-a.at)
+ return rows.sort((a,b)=>compareStamp(b,a)||b.value-a.value||b.date.localeCompare(a.date)||a.code.localeCompare(b.code))
 }
 function skillScore(rows){
  const latest=new Map();
@@ -108,7 +121,7 @@ function skillQuestions(id,lv,period=30){
  for(const r of skillRows(period))if(r.id===id&&r.lv===lv&&!latest.has(r.code))latest.set(r.code,r.value);
  // Complete the sample first, then revisit misses. Reserve the third gap for the exam.
  const rank=code=>latest.get(code)??(latest.size<5?-1:0.5);
- const pool=id==='word'?words.filter(w=>w.lv===lv).map(w=>'word:'+w.id):
+ const pool=id==='word'?words.filter(w=>w.lv===lv&&lexicalSense(w)).map(w=>'word:'+w.id):
   track(lv).flatMap(l=>id==='gap'?[0,1,3].map(i=>'gap:'+l.id+':'+i):[id+':'+l.id]);
  return shuffle(pool).sort((a,b)=>rank(a)-rank(b)).slice(0,5)
 }
@@ -170,6 +183,11 @@ function skillHistoryView(s,rows,period){
    (lines.length>7?fold('Voir les dates précédentes','<ol class="skillLog">'+lines.slice(7).join('')+'</ol>'):''):
    '<p>Ton premier résultat apparaîtra ici.</p>')+'</section>'
 }
+function vocabularyCoverage(lv){
+ const group=words.filter(w=>w.lv===lv);
+ const n=group.filter(w=>lexicalSense(w)).length;
+ return '<small>Vocabulaire · '+levels[lv]+' · '+n+' fiches évaluables sur '+group.length+'. Les '+(group.length-n)+' autres restent disponibles hors note. Seules les réponses notées comptent dans le bilan.</small>'
+}
 function skillView(part){
  const [id,periodText,levelText,mode]=String(part).split('-');
  const s=skillList.find(item=>item.id===id);
@@ -195,7 +213,7 @@ function skillView(part){
   (!s.self&&score.n?'<div><b>'+score.ok+' / '+score.n+' · '+score.pct+' %</b>'+meter(score.ok,score.n)+'</div>':'')+
   '<b>'+message+'</b>'+(trend?'<p>'+trend+(s.self?'':' par rapport aux '+period+' jours précédents')+'</p>':'')+
   (best>=0?'<p>Niveau le plus élevé où tu as atteint l’objectif sur cette période · '+levels[best]+'.</p>':'')+
-  '<small>'+explanation+'</small>'+
+  '<small>'+explanation+'</small>'+(id==='word'?vocabularyCoverage(lv):'')+
   (s.self?'':btn("startSkill('"+id+"',"+lv+","+period+")",'Faire le bilan · 5 questions '+ic('go'),'btn primary'))+
   '</section>'+(s.self?selfSkillTask(s,lv,period):'')+
   skillHistoryView(s,rows,period)+

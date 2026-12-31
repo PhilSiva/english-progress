@@ -1,17 +1,30 @@
 "use strict";
 // Chargé après les fiches historiques, avant les index des compétences.
 const vocabularyTypes={word:'Mot',expression:'Expression',particle:'Verbe à particule'};
-for(const [num,term,definitionFr,example,exampleFr,lv,kind,domain,credit,pos] of vocabularyRows){
+for(const [num,term,lv,kind,domain] of vocabularyIndex){
  const field=domain===0&&kind==='word'?undefined:domain;
- const definition=example.slice(0,pos)+'___'+example.slice(pos+term.length);
- words.push({id:'v38_'+num,term,definitionFr,definition,example,exampleFr,lv,kind,field,credit,pos,
-  cat:field===undefined?'Vocabulaire courant':fields[field].name})
+ words.push({id:'v38_'+num,term,lv,kind,field,cat:field===undefined?'Vocabulaire courant':fields[field].name})
 }
 const vocabularyById=new Map(words.map(w=>[w.id,w]));
 const vocabularyByLevel=levels.map((_,lv)=>words.filter(w=>w.lv===lv));
 const vocabularyKind=w=>w.kind||(w.cat==='Phrasal verbs'?'particle':/\s/.test(w.term)?'expression':'word');
 const vocabularyNear=w=>w.id.startsWith('u')?'':vocabularySynonyms.get(w.term.toLowerCase())||'';
 const vocabularySearch=new WeakMap();
+let fullVocabulary=false,awaitingVocabulary=false;
+function fillVocabulary(){
+ if(vocabularyDetails.length!==vocabularyIndex.length)throw Error('lexique incomplet');
+ for(const [num,definitionFr,example,exampleFr,credit,pos] of vocabularyDetails){
+  const w=vocabularyById.get('v38_'+num);
+  if(!w||example.slice(pos,pos+w.term.length).toLowerCase()!==w.term.toLowerCase())throw Error('index lexique');
+  const definition=example.slice(0,pos)+'___'+example.slice(pos+w.term.length);
+  Object.assign(w,{definition,definitionFr,example,exampleFr,credit,pos})
+ }
+ fullVocabulary=true;
+ if(awaitingVocabulary){awaitingVocabulary=false;route()}
+ else if(typeof page!=='undefined'&&page==='settings')audioLibrary.inspect()
+}
+// Les tests sans navigateur exécutent les scripts dans l’ordre du fichier HTML.
+if(typeof vocabularyDetails!=='undefined')fillVocabulary();
 function vocabularyText(w){
  if(!vocabularySearch.has(w))vocabularySearch.set(w,norm([w.term,vocabularyNear(w),w.definition,w.definitionFr,w.example,w.exampleFr].join(' ')));
  return vocabularySearch.get(w)
@@ -24,11 +37,25 @@ function vocabularySource(w){
  return fold('Sources de l’exemple','Tatoeba · '+sentence(en,author)+' / '+sentence(frId,translator)+' · '+ref('https://www.manythings.org/anki/','ManyThings')+' · '+ref('https://creativecommons.org/licenses/by/2.0/fr/','CC BY 2.0 FR'))
 }
 function meaning(w){
- const sense=w.kind?'<p>'+esc(w.definitionFr)+'</p>':'<p lang="en">'+esc(w.definition)+'</p>'+fr(w.definitionFr,'Définition en français');
+ const gloss=lexicalSense(w);
+ const sense=gloss?'<p lang="en">'+esc(gloss)+'</p>':'<small>Sens à déduire du contexte</small>';
  const near=vocabularyNear(w);
  const example=w.kind?esc(w.example.slice(0,w.pos))+'<strong>'+esc(w.example.slice(w.pos,w.pos+w.term.length))+'</strong>'+esc(w.example.slice(w.pos+w.term.length)):esc(w.example);
- return sense+(near?'<p>Sens proche · <b lang="en">'+esc(near)+'</b></p>':'')+
-  '<div class="example"><div lang="en">'+example+'</div>'+fr(w.exampleFr,'Traduction de l’exemple')+say(w.example,'','Écouter la phrase')+'</div>'+vocabularySource(w)
+ return sense+(near?'<p>Sens proche · <b lang="en">'+esc(near)+'</b> · selon le contexte</p>':'')+
+  '<div class="example"><div lang="en">'+example+'</div>'+say(w.example,'','Écouter la phrase')+'</div>'+
+  (S.hideFrench?'':fr(w.definitionFr,'Sens en français')+fr(w.exampleFr,'Traduction de l’exemple'))+vocabularySource(w)
+}
+// Les fiches du corpus qui partagent une phrase à trou fournissent des variantes attestées.
+const clozeGroups=new Map();
+function clozeAnswers(w){
+ if(!w?.kind||!fullVocabulary)return [];
+ if(!clozeGroups.size)for(const card of words){
+  if(!card.kind)continue;
+  const frame=card.definition.toLowerCase().replace(/\s+/g,' ').trim();
+  if(!clozeGroups.has(frame))clozeGroups.set(frame,[]);
+  clozeGroups.get(frame).push(card.term)
+ }
+ return clozeGroups.get(w.definition.toLowerCase().replace(/\s+/g,' ').trim())||[]
 }
 function vocabularyChoices(w,audio){
  const excluded=new Set([norm(w.term),norm(vocabularyNear(w))]),meaningFr=norm(w.definitionFr||'');
@@ -97,11 +124,12 @@ function vocabularyDrill(mode){
 function library(i){
  libFilter=levels.includes(i)?'':i||'';libLevel=levels.includes(i)?i:'';
  libKind=libDomain=libCat=libQuery='';libMax=24;
- const select=(label,key,list,current='')=>'<select aria-label="'+label+'" onchange="'+key+'=this.value;libMax=24;relist()">'+list.map(([v,t])=>opt(v,t,current)).join('')+'</select>';
+ const select=(label,key,list,current='')=>'<select aria-label="'+label+'" data-filter="'+key+'">'+list.map(([v,t])=>opt(v,t,current)).join('')+'</select>';
  const categories=[...new Set(all().map(w=>w.cat))].sort((a,b)=>a.localeCompare(b,'fr'));
  return pageHead('Mon lexique',words.length.toLocaleString('fr-FR')+' mots et expressions · '+learned().length+' acquis · '+due().length+' à revoir')+
-  '<div class="filters vocabularyFilters"><input type="search" aria-label="Recherche" placeholder="Mot, synonyme ou phrase en anglais ou en français…" oninput="libQuery=this.value;libMax=24;relist()">'+
-  select('Sélection','libFilter',[['','Tout le lexique'],['extra','Ajouts v38'],['field',fields[S.field].name],['due','À revoir'],['new','À découvrir'],['star','Favoris'],['mine','Mes ajouts'],['master','Mes acquis']],libFilter)+
+  '<label><input type="checkbox" id="hideFrench" '+(S.hideFrench?'checked':'')+'> Masquer le français des fiches et du quiz de vocabulaire</label>'+
+  '<div class="filters vocabularyFilters"><input type="search" aria-label="Recherche" placeholder="Mot, synonyme ou phrase en anglais ou en français…" id="lexiconSearch">'+
+  select('Sélection','libFilter',[['','Tout le lexique'],['extra','Nouvelles fiches'],['field',fields[S.field].name],['due','À revoir'],['new','À découvrir'],['star','Favoris'],['mine','Mes ajouts'],['master','Mes acquis']],libFilter)+
   select('Niveau','libLevel',[['','Tous niveaux'],...levels.map(l=>[l,l])],libLevel)+
   select('Type de fiche','libKind',[['','Tous les types'],['word','Mots'],['expression','Expressions'],['particle','Verbes à particule'],['near','Avec synonyme']])+
   select('Thème','libDomain',[['','Thème'],['general','Sans thème'],...fields.map(f=>[String(f.id),f.name])])+
@@ -110,7 +138,7 @@ function library(i){
   '<section id="deck" class="panel pad vocabularyDeck"><div><h2 id="seriesSize"></h2><small>Révisions dues en premier, puis découvertes selon ton niveau et ton thème. Les niveaux sont indicatifs.</small></div>'+
   '<div class="row wraprow">'+btn("vocabularyDrill('cards')",'Flashcards','btn primary')+btn("vocabularyDrill('quiz')",'Quiz')+
   '<button class="text" id="allCards" onclick="vocabularyDrill(\'all\')">Toutes les cartes</button></div></section>'+
-  '<div id="results"></div><button class="btn" id="more" onclick="libMax+=24;relist()">Afficher plus</button>'
+  '<div id="results"></div><button class="btn" id="more" data-more="lexicon">Afficher plus</button>'
 }
 function relist(){
  const set=filteredWords(),count=n=>n+(n===1?' fiche':' fiches');
@@ -121,3 +149,32 @@ function relist(){
  ).join(''):'<p>Aucune fiche dans cette sélection. Essaie un autre filtre.</p>';
  $('more').hidden=set.length<=libMax
 }
+
+document.addEventListener('input',event=>{
+ if(event.target?.id==='lexiconSearch'){libQuery=event.target.value;libMax=24;relist()}
+});
+document.addEventListener('click',event=>{
+ if(event.target?.dataset?.more==='lexicon'){libMax+=24;relist()}
+});
+document.addEventListener('change',event=>{
+ const el=event.target;
+ if(el?.dataset?.filter){
+  switch(el.dataset.filter){
+   case 'libFilter':libFilter=el.value;break;
+   case 'libLevel':libLevel=el.value;break;
+   case 'libKind':libKind=el.value;break;
+   case 'libDomain':libDomain=el.value;break;
+   case 'libCat':libCat=el.value;break;
+   default:return
+  }
+  libMax=24;relist();return
+ }
+ if(el?.id!=='hideFrench')return;
+ const old=S.hideFrench;
+ S.hideFrench=el.checked;
+ if(!save()){
+  if(old===undefined)delete S.hideFrench;else S.hideFrench=old;
+  el.checked=!!old;return
+ }
+ relist()
+});

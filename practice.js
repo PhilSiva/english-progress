@@ -1,8 +1,52 @@
 "use strict";
 let run=null,reply='',spoken=false,shown=false,chosen=[],parts=[],question=null;
-function resetPractice(){run=null;resetItem()}
+// Une réponse en attente conserve ses identifiants. Le réessai ne recalcule aucun score.
+let pendingPractice=null;
+function blockedPractice(){
+ const stale=!currentStorage();
+ $('app').inert=true;
+ const warning=$('warning');
+ warning.textContent=stale?'Onglet périmé. Exporte la réponse non enregistrée avant de recharger. Vérifie le profil actif avant de fusionner.':
+  'Progression non enregistrée. Exporte une copie avant de quitter ou réessaie après avoir vérifié le stockage.';
+ warning.insertAdjacentHTML?.('beforeend',' <button class="btn" type="button" id="exportPending">Exporter la copie en attente</button> '+
+  (stale?'':'<button class="btn" type="button" id="retryPending">Réessayer l’enregistrement</button>'));
+ $('exportPending')?.focus?.()
+}
+function savePractice(resume){
+ if(save()){resume();return true}
+ storageFailure=true;
+ pendingPractice={state:S,resume,original:loadedProgress,slot:profileSlot};
+ if(loadedProgress)S=readBackup(JSON.parse(loadedProgress));
+ blockedPractice();return false
+}
+function retryPractice(){
+ const item=pendingPractice;
+ if(!item)return;
+ if(item.slot!==profileSlot||loadedProgress!==item.original||!currentStorage())return blockedPractice();
+ const previous=S;
+ pendingPractice=null;S=item.state;
+ if(!save()){
+  S=previous;pendingPractice=item;storageFailure=true;return blockedPractice()
+ }
+ $('app').inert=false;
+ $('warning').textContent='';
+ if(page!=='run'||location.hash!=='#run'){
+  if(typeof history!=='undefined')history.replaceState(null,'','#run');
+  page='run'
+ }
+ item.resume()
+}
+document.addEventListener('click',e=>{
+ if(!pendingPractice)return;
+ if(e.target?.id==='retryPending')retryPractice();
+ if(e.target?.id==='exportPending')backup()
+});
+window.addEventListener('beforeunload',e=>{
+ if(pendingPractice){e.preventDefault();e.returnValue=''}
+});
+function resetPractice(){if(run)planner.reset();run=null;resetItem()}
 function resetItem(){questionVersion++;if(run){run.aiTurn=null;run.pending=null}stopAudio();clearMic();reply='';spoken=false;shown=false;chosen=[];parts=[];question=null}
-function openRun(data){resetItem();run=data;try{sessionStorage.setItem('ep-resume',data.type==='guided'?'yes':'no')}catch{};go('run')}
+function openRun(data){resetItem();run=data;try{sessionStorage.setItem(scopedKey('ep-resume'),data.type==='guided'?'yes':'no')}catch{};go('run')}
 function drill(steps,title,parent='lab',type='free',extra={}){
  if(!steps.length)return toast('Aucune activité dans cette sélection.');
  openRun({steps,title,parent,at:0,results:[],type,errors:[],...extra})
@@ -157,22 +201,24 @@ function exercise(){
   body=questionBody(question)
  }
  const phase=run.type==='guided'&&run.jour?'<small class="dayPhase">'+dayStage(S.guided)+'</small>':'';
- return `<div class="narrow exercise">${head}${phase}<div class="panel pad stack">${body}<div id="answer" aria-live="polite"></div></div></div>`
+ return `<div class="narrow exercise">${head}${phase}${planner.timer()}<div class="panel pad stack">${body}<div id="answer" aria-live="polite"></div></div></div>`
 }
 function nextBtn(text,action='advance(null)'){return btn(action,(text||(run.at+1===run.steps.length?'Terminer':'Continuer'))+ic('go'),'btn primary next')}
-function grade(ok){let id=qparts()[1];rate(id,ok);stat();advance(null)}
+function grade(ok){if(pendingPractice)return;let id=qparts()[1];rate(id,ok);stat();advance(null)}
 function advance(result){
- if(end())return;
- run.results.push(result);run.at++;
+ if(pendingPractice||end())return;
+ const previous=run;
+ run={...run,steps:run.steps.slice(),results:[...run.results,result],at:run.at+1};
  if(run.type==='placement'&&end()&&run.lv<levels.length-1&&run.results.slice(-8).filter(Boolean).length>=6){
   run.lv++;run.steps.push(...placementBlock(run.lv))
  }
  if(run.type==='guided'){
   let g=S.guided;delete g.checked;g.at=run.at;g.results=run.results;
-  if(end())finishLesson(g);
+  if(end())finishLesson(g,false);
  }
  if(end()&&run.type==='exam'&&run.results.filter(Boolean).length>=8)S.tests[run.lv]=true;
- save();resetItem();refresh()
+ const next=run;
+ if(!savePractice(()=>{run=next;resetItem();refresh()}))run=previous
 }
 function makeQuestion(kind,id,n){
  let l=lessons[id],w=by(id);
@@ -188,9 +234,12 @@ function makeQuestion(kind,id,n){
  }
  if(kind==='word'){
   const audio=run?.type==='audio',opts=vocabularyChoices(w,audio);
-  const ask=audio?'Quel mot ou groupe de mots entends-tu ?':w.kind?w.definitionFr+' · '+w.definition:w.definitionFr||w.definition;
-  const why=w.kind?w.definitionFr+(vocabularyNear(w)?' · Sens proche · '+vocabularyNear(w):''):w.definition;
-  return {label:audio?'Écoute':'Vocabulaire',ask,opts,why,model:w.example,tr:w.exampleFr,wid:w.id,before:audio?say(w.term,w.id,'Écouter l’extrait'):''}
+  const ask=audio?'Quel mot ou groupe de mots entends-tu ?':w.kind?w.definition:lexicalSense(w);
+  const why=lexicalSense(w)||'Observe le sens du mot dans la phrase.';
+  const variants=audio?[]:clozeAnswers(w);
+  const cloze=!audio&&!!w.kind;
+  const gloss=cloze?lexicalSense(w):'';
+  return {label:audio?'Écoute':'Vocabulaire',ask,opts,variants,cloze,gloss,why,model:w.example,tr:S.hideFrench?null:w.exampleFr,wid:w.id,before:audio?say(w.term,w.id,'Écouter l’extrait'):S.hideFrench?'':fr(w.definitionFr,'Indice en français')}
  }
  if(kind==='verb'){
   let v=verbs[id],past=Number(n)===1;
@@ -202,6 +251,8 @@ function makeQuestion(kind,id,n){
 function questionBody(q){
  const [kind]=qparts();
  let out=`${pill(q.label)}<h2>${esc(q.ask)}</h2>${q.before||''}${['dict','listen','word'].includes(kind)?soundHelp():''}`;
+ if(q.cloze)out+=q.gloss?'<p>Retrouve le terme qui signifie « <span lang="en">'+esc(q.gloss)+'</span> ». Les autres formulations restent hors note.</p>':
+  '<small>Entraînement hors note. Complète la phrase puis compare avec l’exemple.</small>';
  if(q.writing)return out+grammarInput(q);
  if(q.opts){
   if(!q.order)q.order=shuffle(q.opts.map((_,i)=>i));
@@ -219,12 +270,28 @@ function tokens(){
  $('bank').innerHTML=parts.map((v,i)=>chosen.includes(i)?'':btn('chosen.push('+i+');tokens()',esc(v))).join('')
 }
 function pick(v,el){
- if(question.answered)return;
- if(run.type!=='placement'){
-  el.classList.add(v===0?'good':'bad');
-  $('choices').querySelectorAll('.choice')[question.order.indexOf(0)].classList.add('good')
+ if(question.answered||pendingPractice)return;
+ const valid=i=>i===0;
+ const ok=valid(v);
+ // Une phrase plausible ne démontre pas la connaissance d'un autre terme.
+ if(question.cloze&&(!question.gloss||!ok)){
+  question.answered=true;
+  $('choices').querySelectorAll('button,input').forEach(b=>b.disabled=true);
+  const hint=ok?'Tu as retrouvé la formulation de l’exemple.':question.variants.includes(question.opts[v])?
+   'Cette formulation existe aussi, avec un autre sens. Compare avec le terme de la fiche.':
+   'La phrase seule ne permet pas de noter cette proposition. Compare avec le modèle.';
+  const word=by(question.wid);
+  $('answer').innerHTML='<div class="notice"><b>Réponse hors note</b><p>'+hint+'</p><p lang="en">'+esc(question.model)+'</p>'+
+    (S.hideFrench?'':fr(word.definitionFr,'Sens en français'))+say(question.model)+vocabularySource(word)+'</div>'+nextBtn();
+  $('answer').scrollIntoView({block:'nearest'});
+  return
  }
- finishAnswer(v===0)
+ if(run.type!=='placement'){
+  el.classList.add(ok?'good':'bad');
+  const buttons=$('choices').querySelectorAll('.choice');
+  question.order.forEach((index,pos)=>{if(valid(index))buttons[pos]?.classList.add('good')})
+ }
+ finishAnswer(ok)
 }
 function checkText(value){
  if(!norm(value))return toast('Complète ta réponse.');
@@ -232,29 +299,32 @@ function checkText(value){
  finishAnswer(question.accept.some(x=>norm(x)===norm(value)))
 }
 function finishAnswer(ok){
- const q=question;if(q.answered)return;q.answered=true;
+ const q=question;if(pendingPractice||q.answered)return;q.answered=true;
  if(!ok)run.errors.push({code:code(),prompt:q.ask||q.model,correct:q.opts?.[0]||q.accept?.[0],why:q.why||q.tr||''});
  if(run.type==='placement'){advance(+ok);return}
  if(q.label==='Écoute'&&(q.transcript||document.querySelector('#app details[open]')))q.label='Lecture';
+ let answer=null;
  if(run.type!=='skill'){
-  rememberAnswer(q.label,ok);recordResult(code(),q.label,ok);if(q.wid)rate(q.wid,ok,true)
+  rememberAnswer(q.label,ok);answer=recordResult(code(),q.label,ok);if(q.wid)rate(q.wid,ok,true,answer)
  }
- if(!recordSkill(code(),Number(ok),q.label)){
-  if(run.type==='skill')toast('Résultat non enregistré. Vérifie le stockage.');
-  else save()
- }
+ recordSkill(code(),Number(ok),q.label,answer,true);
+ savePractice(()=>showAnswer(q,ok))
+}
+function showAnswer(q,ok){
  $('choices').querySelectorAll('button,input').forEach(b=>b.disabled=true);
  $('answer').innerHTML=`<div class="notice ${ok?'good':'bad'}"><b>${ok?'Bonne réponse !':'Réponse attendue · '+esc(q.opts?.[0]||q.accept?.join(' / '))}</b>${q.why?'<p>'+esc(q.why)+'</p>':''}${q.model?'<p lang="en">'+esc(q.model)+'</p>'+fr(q.tr)+say(q.model):''}</div>${nextBtn('',"advance("+Number(ok)+")")}`;
  if(['word','sort','dict'].includes(qparts()[0])){
-  const source=vocabularySource(by(qparts()[1]));
+  const word=by(qparts()[1]);
+  const source=(!S.hideFrench?fr(word?.definitionFr,'Sens en français'):'')+vocabularySource(word);
   if(source)$('answer').innerHTML+=source
  }
  $('answer').scrollIntoView({block:'nearest'})
 }
 function spokenNext(practised){
+ if(pendingPractice)return;
  stopDictation(true);
  const playNext=practised&&run.history&&run.at+1<run.steps.length;
- if(practised)stat().talk++;
+ if(practised)recordActivity('talk');
  if(run.history)run.history.push(practised?$('reply').value.trim()||'Réponse orale':'Question passée');
  advance(null);if(playNext)$('app').querySelector('.bubble button.audio')?.click()
 }
@@ -266,11 +336,13 @@ function talkBody(){
  return out+`<div id="choices" class="choices">${shuffle([0,1]).map(i=>btn('dialogAnswer('+i+',this)',esc(opts[i]),'choice')).join('')}</div><details id="own" open><summary>Répondre avec mes mots</summary>${speechBox(model,mt)}</details>`
 }
 function dialogAnswer(i,b){
+ if(pendingPractice)return;
  let [ask,tr,model,mt,wrong,tip]=run.lines[run.at];run.history.push(i?wrong:model);
  $('choices').querySelectorAll('button').forEach(el=>el.disabled=true);$('own').hidden=true;clearMic();b.classList.add(i?'bad':'good');
- let score=stat().scores.Dialogue??=[0,0];score[0]+=Number(!i);score[1]++;save();
+ recordActivity('score',['Dialogue',Number(!i),null]);savePractice(()=>{
  $('answer').innerHTML=`<div class="notice ${i?'bad':'good'}"><b>${i?'Essaie cette réplique':'Bien répondu !'}</b><p>${esc(model)}</p>${fr(mt)}${say(model)}</div>${nextBtn('',"advance("+Number(!i)+")")}`;
  $('answer').scrollIntoView({block:'nearest'})
+ })
 }
 function summary(){
  let answered=run.results.filter(v=>v!==null),right=answered.filter(Boolean).length,n=answered.length;
@@ -283,6 +355,7 @@ function summary(){
  }else if(run.type==='skill'){
   t=run.title;
   message=(n<5?'Bilan incomplet. Les questions passées ne comptent pas.':right>=4?'Objectif atteint sur cette série.':'Revois les réponses avant de réessayer.')+' Ce bilan ne valide aucune étape du parcours.';
+  if(run.steps[0]?.startsWith('word:'))message='Questions évaluées · '+n+' sur '+run.steps.length+' · Hors note · '+(run.results.length-n)+'. '+message;
   actions=link(run.parent,run.parent==='diagnostic'?'Revoir mon diagnostic':'Voir mon évolution','btn primary')
  }else if(run.type==='exam'){
   let ok=right>=8;t=ok?'Bilan réussi !':'Encore un peu de pratique';

@@ -14,12 +14,17 @@ function clean(raw){
  let s={version:2,custom:[],records:{},lv:limit(raw.lv,levels.length,Object.keys(raw.records).length?2:0),field:limit(raw.field,fields.length),name:typeof raw.name==='string'?raw.name.slice(0,25):'',goal:[3,5,7].includes(raw.goal)?raw.goal:5,done:{},tests:{},stars:[],log:{},mistakes:{},guided:null,voice:typeof raw.voice==='string'?raw.voice:'recorded',placed:!!raw.placed};
  let ids=new Set(words.map(x=>x.id));
  for(let c of raw.custom){
-  if(!c||!/^u\d{1,18}$/.test(c.id)||ids.has(c.id)||!['term','definition','example'].every(k=>typeof c[k]==='string'&&c[k].trim()))throw Error('custom');
+  if(!c||typeof c.id!=='string'||!/^u\d{1,18}$/.test(c.id)||ids.has(c.id)||!['term','definition','example'].every(k=>typeof c[k]==='string'&&c[k].trim()))throw Error('custom');
   s.custom.push({id:c.id,term:c.term,definition:c.definition,example:c.example,definitionFr:String(c.definitionFr||''),exampleFr:String(c.exampleFr||''),cat:'Personnel'});ids.add(c.id)
  }
  for(let [k,r] of Object.entries(raw.records)){
   if(!ids.has(k)||!r||!Number.isFinite(r.due)||limit(r.stage,7,-1)<0)throw Error('progress');
   s.records[k]={stage:r.stage,due:r.due,last:String(r.last||'')};
+  if(r.at!==undefined||r.eventId!==undefined){
+   if(!progressTime(r.at)||!progressId(r.eventId))throw Error('activity');
+   Object.assign(s.records[k],{at:r.at,eventId:r.eventId});
+   if(Number.isSafeInteger(r.clock)&&r.clock>0)s.records[k].clock=r.clock
+  }
  }
  if(Array.isArray(raw.stars))s.stars=[...new Set(raw.stars.filter(id=>ids.has(id)))];
  for(let i=0;i<lessons.length;i++)for(let round=0;round<2;round++){
@@ -28,7 +33,7 @@ function clean(raw){
  for(let i=0;i<levels.length;i++)if(raw.tests?.[i]===true)s.tests[i]=true;
  for(let [k,v] of Object.entries(raw.log||{})){
   if(!/^\d{4}-\d\d-\d\d$/.test(k)||!v)continue;
-  let data=s.log[k]={sessions:limit(v.sessions,10000),talk:limit(v.talk,10000),scores:{}};
+  let data=s.log[k]={sessions:limit(v.sessions,1e7),talk:limit(v.talk,1e7),scores:{}};
   for(let b of badges){let pair=v.scores?.[b];if(pair&&limit(pair[0],1e7,-1)>=0&&limit(pair[1],1e7,-1)>=pair[0])data.scores[b]=[pair[0],pair[1]]}
  }
  for(let k of Object.keys(raw.mistakes||{}))if(validCode(k))s.mistakes[k]=true;
@@ -36,6 +41,7 @@ function clean(raw){
  if(g&&Array.isArray(g.steps)&&g.steps.length>0&&g.steps.length<40&&g.steps.every(validCode)&&limit(g.unit,lessons.length,-1)>=0&&limit(g.round,3,-1)>=0&&limit(g.at,g.steps.length+1,-1)>=0){
   const result={steps:g.steps,at:g.at,unit:g.unit,round:g.round,date:String(g.date),results:Array.isArray(g.results)?g.results.filter(x=>[0,1,null].includes(x)).slice(0,g.at):[],finished:!!g.finished}
   if(typeof g.attemptId==='string'&&/^[a-f0-9]{32}$/.test(g.attemptId))result.attemptId=g.attemptId;
+  if(Number.isFinite(g.activeSeconds)&&g.activeSeconds>=0)result.activeSeconds=g.activeSeconds;
   const today=readDayPlan(g.jour,result);
   if(today)result.jour=today;
   const c=g.checked;
@@ -47,6 +53,7 @@ function clean(raw){
  }
  s.guided=parseGuided(raw.guided);
  cleanExtras(s,raw,validCode,parseGuided);
+ cleanActivity(s,raw,validCode);
  return s;
  function validCode(c){
   if(typeof c!=='string'||!/^[a-z]+:[a-zA-Z0-9_]+(?::[0-4])?$/.test(c))return false;
@@ -59,38 +66,75 @@ function clean(raw){
 let S,stopSaving=false;
 function readState(){
  try{
-  let data=localStorage.getItem(key),legacy=localStorage.getItem(oldKey);
-  S=clean(JSON.parse(data||legacy||'{"records":{},"custom":[]}'));
-  if(!data)S.voice=localStorage.getItem('ep-voice-pref-v2')||S.voice;
- }catch{S=clean({records:{},custom:[]});stopSaving=true;$('warning').textContent='Données locales inaccessibles. La sauvegarde est suspendue pour protéger tes acquis. Vérifie le stockage ou importe une copie.'}
+  selectStorage();
+  let data=loadedProgress,legacy=loadedLegacy;
+  S=readBackup(JSON.parse(data??legacy??'{"records":{},"custom":[]}'));
+  stopSaving=false;storageFailure=false;
+  if(!data)S.voice=localStorage.getItem(scopedKey('ep-voice-pref-v2'))||S.voice;
+ }catch{S=clean({records:{},custom:[]});stopSaving=true;$('warning').textContent='Profil incompatible ou endommagé. Sauvegarde suspendue. Ouvre Sauvegarde pour exporter la copie brute ou récupérer tes progrès.'}
 }
 function save(){
- if(stopSaving)return false;
- try{saveSafetyCopy('daily')}catch{if($('warning'))$('warning').textContent='Copie de secours indisponible. Pense à exporter tes données.'}
+ if(stopSaving||pendingPractice)return false;
  try{
   if(!progressSync.canSave())return false;
+  try{saveSafetyCopy('daily');copyWarning=''}catch{copyWarning='Copie quotidienne indisponible. Exporte tes progrès.'}
+  S.profileId??=newProgressId();
   const stored=JSON.stringify(S);
-  localStorage.setItem(key,stored);
+  writeProgress(stored);
+  if(storageFailure)$('warning').textContent='';
+  storageFailure=false;
   progressSync.changed(stored);
   window.epCloud?.changed();return true
- }catch{$('warning').textContent='Le stockage est indisponible. Exporte ta progression avant de quitter.';return false}
+ }catch{storageProblem();return false}
 }
-function backup(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download='SivaProgress-'+day()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
-async function restore(f,merge=false){
- if(!f)return;
+function backup(){
+ if(pendingPractice)return downloadProgress(JSON.stringify(pendingPractice.state),'SivaProgress-en-attente-');
+ if(stopSaving)return downloadDamaged();
+ if(!S.profileId)save();
+ downloadProgress(JSON.stringify(S))
+}
+async function restore(f,merge=false,separate=false,localCopy=false){
+ if(!f||pendingPractice)return;
  try{
-  if(f.size>8000000)throw Error('size');
-  let data=clean(JSON.parse(await f.text()));
+  if(f.size>8000000&&!confirm('Ce fichier dépasse 8 Mo. Son ouverture peut utiliser beaucoup de mémoire. Continuer ?'))return;
+  const original=S,initial=loadedProgress;
+  let data=readBackup(JSON.parse(await f.text()));
+  if(original!==S||initial!==loadedProgress||!currentStorage())throw Error('stale');
+  if(stopSaving){
+   if(merge)return toast('Fusion suspendue. Rétablis d’abord le profil.');
+   return recoverProfile(data,separate,localCopy)
+  }
+  if(!progressSync.canRestore())throw Error('stale');
+  if(separate){
+   data.profileId??=newProgressId();
+   if(data.profileId===S.profileId||profileInUse(data.profileId))throw Error('identity');
+   if(confirm('Ouvrir cette sauvegarde dans un profil séparé, sans connexion ?'))addProfile(data);
+   return
+  }
+  const fresh=!loadedProgress&&!loadedLegacy&&!localStorage.getItem(scopedKey('ep-firebase-owner-v1'));
+  if(!fresh||merge)requireProfile(S,data);
+  if(data.profileId&&profileInUse(data.profileId))throw Error('identity');
+  const legacy=!data.profileId&&!fresh?'Ancienne sauvegarde sans identifiant. Confirme que cette copie est bien à toi. ':'';
+  data.profileId??=S.profileId||newProgressId();
+  const guard=restoreGuard(data);
   if(merge){
-   if(stopSaving)return toast('Données locales inaccessibles. Fusion suspendue.');
    data=combineBackup(S,data);
-   if(!confirm('Fusionner ces deux copies du même profil ? Les préférences et la séance de cet appareil restent prioritaires.'))return
-  }else if(!confirm('Remplacer les données de ce navigateur par cette sauvegarde ('+Object.keys(data.records).length+' fiches travaillées) ?'))return;
-  saveSafetyCopy('before-import');
+   if(!confirm(guard.notice+legacy+'Fusionner ces deux copies du même profil ? Les préférences et la séance de cet appareil restent prioritaires.'))return
+  }else if(!confirm(guard.notice+legacy+'Remplacer ce profil par cette sauvegarde ('+Object.keys(data.records).length+' fiches travaillées) ?'))return;
   const stored=JSON.stringify(data);
-  progressSync.beforeRestore();
-  localStorage.setItem(key,stored);stopSaving=false;S=data;progressSync.changed(stored);window.epCloud?.changed();$('warning').textContent='';resetPractice();go('progress');toast('Sauvegarde restaurée.')
- }catch(e){if(e.message==='conflict')return toast('Deux fiches différentes ont le même identifiant. Aucune donnée modifiée.');toast('Import impossible. Vérifie le fichier JSON et l’espace disponible.')}
+  guard.commit(stored);
+  storageFailure=false;progressSync.beforeRestore();
+  stopSaving=false;S=data;$('warning').textContent='';progressSync.changed(stored);window.epCloud?.changed();resetPractice();go('progress');toast('Sauvegarde restaurée.')
+ }catch(e){
+  if(e.message==='quota'||e.name==='QuotaExceededError'){
+   storageNotice('Espace insuffisant. Exporte une copie de secours avant de réessayer. Ne vide pas les données du site.');
+   return toast('Espace insuffisant. Profil inchangé.')
+  }
+  if(e.message==='identity')return toast('Autre profil. Ouvre le profil correspondant ou importe la copie séparément.');
+  if(e.message==='stale')return toast('Profil modifié. Recharge la page avant de réessayer.');
+  if(['conflict','eventConflict','reportConflict'].includes(e.message))return toast('Même identifiant pour deux contenus différents. Aucune donnée modifiée.');
+  toast('Import impossible. Vérifie le fichier JSON et l’espace disponible.')
+ }
 }
 const all=()=>words.concat(S.custom),by=id=>vocabularyById.get(id)||S.custom.find(w=>w.id===id);
 const learned=()=>all().filter(w=>S.records[w.id]?.stage>=4);
@@ -103,14 +147,14 @@ function nextLesson(lv=S.lv){
 }
 const stat=()=>S.log[day()]??={sessions:0,talk:0,scores:{}};
 function recordResult(code,label,ok){
- let row=stat().scores[label]??=[0,0];row[0]+=Number(ok);row[1]++;
- if(ok)delete S.mistakes[code];else {S.mistakes[code]=true;S.journal[code]={count:(S.journal[code]?.count||0)+1,label,date:day()}}
+ return recordActivity('score',[label,Number(ok),code])
 }
-function rate(id,ok,practice=false){
+function rate(id,ok,practice=false,answer=null){
  let prev=S.records[id],stage=ok?Math.min(6,(prev?.stage||0)+1):0;
  if(ok&&(prev?.last===day()||prev?.due>Date.now())&&prev?.stage>0)return;
  if(ok&&practice&&prev?.stage===0&&prev.last===day())return;
- S.records[id]={stage,due:Date.now()+(ok?[0,1,3,7,14,30,60][stage]*86400000:60000),last:day()};
+ const stamp=answer||{...nextStamp(prev),eventId:newProgressId()};
+ S.records[id]={stage,due:stamp.at+(ok?[0,1,3,7,14,30,60][stage]*86400000:60000),last:day(),...stamp};
 }
 const relevant=()=>all().filter(w=>w.lv===undefined||w.lv<=S.lv&&(w.field==null||w.field===S.field));
 function plan(l,round,personal=false,candidates=sortedMistakes()){
@@ -139,14 +183,19 @@ function plan(l,round,personal=false,candidates=sortedMistakes()){
  steps.push(...[...new Set([add.id,examples[round===0?0:1],reviews[0]||used.at(-1)])].map(id=>'word:'+id));
  return {steps:[...new Set(steps)],unit:l.id,round,at:0,date:day(),results:[],finished:false}
 }
-function finishLesson(g){
+function finishLesson(g,persist=true){
  let scores=g.results.filter(v=>v!==null),ok=scores.filter(Boolean).length>=Math.ceil(scores.length*.7)&&scores.length>0;
  if(ok&&g.round<2)S.done[g.unit+'_'+g.round]=true;
- stat().sessions++;g.finished=true;g.date=day();save()
+ if(!g.finished)recordActivity('sessions',[],g.attemptId);
+ g.finished=true;g.date=day();if(persist)return save()
 }
 function saveProfile(e){
  e.preventDefault();let f=new FormData(e.target),lv=Number(f.get('level')),fi=Number(f.get('field'));
  if(S.lv!==lv||S.field!==fi)pauseGuided();
+ if(f.has('minutes')){
+  const minutes=Number(f.get('minutes'));
+  if([5,10,15,20].includes(minutes))S.minutes=minutes;else delete S.minutes
+ }
  S.dark=f.get('dark')==='on';
  S.name=String(f.get('name')).trim().slice(0,25);S.lv=lv;S.field=fi;S.goal=Number(f.get('goal'));S.placed=true;S.voice=String(f.get('voice'));save();go('home');toast('Ton parcours est prêt.')
 }
@@ -206,14 +255,7 @@ async function loadPack(i,permanent=false){
  if(packs.size>4)packs.delete(packs.keys().next().value);packs.set(i,buf);
  return buf
 }
-async function downloadAudio(el){
- let original=el.textContent;el.disabled=true;
- try{
-  for(let i=0;i<packSizes.length;i++){el.textContent='Enregistrement des pistes · '+(i+1)+' / '+packSizes.length;await loadPack(i,true)}
-  el.textContent=clipMap.size+' pistes enregistrées sur cet appareil';toast('Voix claire disponible hors connexion.');
-  try{await caches.delete('ep-clips-v1')}catch{}
- }catch{el.disabled=false;el.textContent=original;toast('Vérifie ta connexion et ton espace libre, puis relance le téléchargement.')}
-}
+function downloadAudio(el){return audioLibrary.download(el,'all')}
 function mp3Source(text){
  const num=directFiles.get(text),loc=clipMap.get(text);
  if(num!==undefined)return './ep-clear-'+num+'.mp3';

@@ -67,6 +67,7 @@ function diagnosticCard(d,i){
   '<div class="row">'+tile(skill.icon,i)+'<h2>'+skill.name+'</h2></div>'+
   pill(status)+(evidence.length?'<ul>'+evidence.join('')+'</ul>':
   '<p>'+(skill.self?'Aucune autoévaluation récente.':'Aucune réponse récente avec un niveau connu.')+'</p>')+
+  (skill.id==='word'?vocabularyCoverage(d.target):'')+
   (skill.id==='gap'?link('grammar','Travailler mes notions '+ic('right')):'')+'<div class="nextCheck"><small>'+d.reason+'</small><div class="between wraprow">'+diagnosticAction(d)+
   link(skillURL(skill.id,30,best?.lv??initial.lv),'Détail<span class="sr"> · '+skill.name+'</span> '+ic('right'))+'</div></div></section>'
 }

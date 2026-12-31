@@ -175,6 +175,31 @@ function languageCheck(raw,conversation=false){
   corrected=before.replace(re,replacement);
   if(hit&&before!==corrected)notes.push(rule)
  }
+ // Traiter le contexte avant les substitutions mot à mot.
+ const alternatives=[];
+ fix(/\b(I|we|they|you|she|he) (?:have|has) (finished|sent|gone) (the report|the invoices|to work) (yesterday|last week)(?=[.!?]|$)/gi,
+  (_,who,verb,object,when)=>who+' '+(verb.toLowerCase()==='gone'?'went':verb)+' '+object+' '+when,'Une action terminée hier ou la semaine passée se raconte au prétérit.');
+ fix(/\b(I|we|you|they)(?: have|'ve) (went|gone|saw|seen|took|taken|did|done) ((?:(?:to work|home|to school|the report|the bus|the figures|my homework) )?(?:yesterday|last (?:night|week|month|year)))(?=[.!?]|$)/gi,
+  (_,subject,verb,tail)=>subject+' '+({gone:'went',seen:'saw',taken:'took',done:'did'}[verb.toLowerCase()]||verb)+' '+tail,
+  'Le moment est terminé et daté. Utilise le prétérit sans « have ».');
+ fix(/\bI(?: am|'m) (working|living|studying) (here|there|in [\w-]+|at this school|for this organisation) since ((?:one|two|three|four|five|six|seven|eight|nine|ten|\d+) (?:years?|months?|weeks?|days?))(?=[.!?,]|$)/gi,
+  'I have been $1 $2 for $3','Si cela continue aujourd’hui, indique l’activité en cours avec « have been » et la durée avec « for ».');
+ fix(/\b(He|She|It) is (working|living|studying) (here|there|in this office|at this school) since ((?:one|two|three|four|five|six|seven|eight|nine|ten|\d+) (?:years?|months?|weeks?|days?))(?=[.!?,]|$)/gi,
+  '$1 has been $2 $3 for $4','Si cela continue, utilise « has been » et la durée avec « for ».');
+ fix(/^If I would receive (the money|the funds),? I will (pay|send|transfer) ([^.!?]+)([.!?]?)$/i,
+  'If I receive $1, I will $2 $3$4','Pour cette condition future, utilise le présent après « if ».');
+ fix(/^If I would have (more time|enough time|more money),? I will (read|travel|study|help|call|work)([^.!?]*)([.!?]?)$/i,
+  (_,thing,verb,rest,end)=>{
+   alternatives.push('If I have '+thing+', I will '+verb+rest+end);
+   return 'If I had '+thing+', I would '+verb+rest+end
+  },'Parles-tu d’une hypothèse ou d’une possibilité réelle ? Pour une hypothèse, utilise « if + passé » puis « would ».');
+ if(alternatives.length)notes.push('Si cette possibilité est réelle, tu peux aussi dire « '+alternatives[0]+' ».');
+ fix(/\b(He|She|They) said (me|us|him|her|them) that\b/gi,'$1 told $2 that','Pour rapporter des propos à quelqu’un, utilise « told » suivi de la personne ou « said to ».');
+ fix(/\b(he|she|they) asked (me|us) where (was|is) (the (?:office|station|bank|file))(?=[.!]|$)/gi,'$1 asked $2 where $4 $3','Dans une question rapportée, place le sujet avant le verbe.');
+ fix(/\b(a hour|an university|an European)\b/g,x=>x==='a hour'?'an hour':'a '+x.slice(3),'Choisis a ou an selon le premier son du mot.');
+ fix(/\b(I|we|they|you) (?:did|made) a (decision|mistake|research(?=$|[.!?,]| (?:on|into|about)\b))\b/gi,
+  (_,who,noun)=>who+(noun.toLowerCase()==='research'?' did some research':' made a '+noun),
+  'Dis « make a decision », « make a mistake » ou « do some research ».');
  if(conversation){
   // Speech recognition chooses casing. Do not count its lower-case "i" as a spoken mistake.
   corrected=corrected.replace(/\bi\b/g,'I');
@@ -203,7 +228,15 @@ function languageCheck(raw,conversation=false){
  fix(/\bI have (\d+) years? old\b/gi,"I am $1 years old",'En anglais, on donne son âge avec « be ».');
  fix(/\bI (?:is|are)\b/gi,'I am','Avec « I », le verbe « be » au présent devient « am ».');
  fix(/\b(I|we|you|they) has\b/gi,'$1 have','Après I, we, you et they, utilise « have ».');
- fix(/\b(He|She|It) have\b/gi,'$1 has','Après he, she et it, utilise « has ».');
+ fix(/\b(He|She|It) have\b/gi,(phrase,who,offset,input)=>{ 
+  const prefix=input.slice(0,offset);
+  if(/\b(?:does|did|should|would|will|could|can|may|might|must|let)\s+$/i.test(prefix))return phrase;
+  // Un complément ou une incise peut séparer la demande de son sujet.
+  const clause=prefix.split(/[.!?;]/).at(-1);
+  if(/\bthat\b/i.test(clause)&&/\b(?:essential|vital|important|necessary|crucial|imperative|mandatory|advisable|(?:stipulat|propos|urg)(?:e|es|ed|ing)|(?:recommend|suggest|insist|demand|request|require|order)(?:s|ed|d|ing)?|recommendation|requirement|proposal)\b[\s\S]*\bthat\b/i.test(clause))return phrase;
+  if(/\b(?:essential|vital|important|necessary|crucial|imperative|mandatory|advisable|recommend(?:s|ed)?|suggest(?:s|ed)?|insist(?:s|ed)?|demand(?:s|ed)?|request(?:s|ed)?|require(?:s|d)?|propos(?:e|es|ed)|recommendation|requirement|proposal)\s+(?:that\s+)?$/i.test(prefix))return phrase;
+  return who+' has'
+ },'Après he, she et it, utilise « has ».');
  fix(/\b(He|She|It) don\x27t\b/gi,"$1 doesn't",'Après he, she et it, utilise « doesn’t ».');
  fix(/\b(doesn't|does not) (likes|works|plays|needs|wants|speaks|knows)\b/gi,(_,aux,v)=>aux+' '+v.slice(0,-1),'Après does not, le verbe reste à la forme de base.');
  fix(/(^|[.!?]\s+)(he|she|it) (go|do)(?= (?:to|home|the|my|our|his|her)\b)/gi,'$1$2 $3es','Au présent simple, go et do prennent -es à la troisième personne du singulier.');
@@ -215,21 +248,21 @@ function languageCheck(raw,conversation=false){
  fix(/\bI(?: am|'m) (work|manage|handle|speak|live|check|want|need|know|have|like|enjoy)\b/gi,'I $1','Pour une habitude, utilise le présent simple, par exemple « I work ».');
  fix(/\bI (works|checks|manages|handles|likes|enjoys|lives)\b/gi,x=>x.slice(0,-1),'Avec « I », le verbe au présent simple ne prend pas de s.');
  fix(/\bI (?:work|am working) (.{1,55}?) since (\d{4})\b/gi,"I have been working $1 since $2",'Pour une activité commencée dans le passé et toujours en cours, essaie « I have been working … since … ».');
- fix(/\bsince ((?:one|two|three|four|five|six|seven|eight|nine|ten|\d+) (?:years?|months?|days?|weeks?))\b/gi,'for $1','Pour une durée utilise « for ». Réserve « since » au point de départ.');
- fix(/\bI(?: am|'m) (accountant|auditor|engineer|assistant|administrator|intern|analyst)\b/gi,'I am an $1','Un métier au singulier demande souvent un article. Devant ce son voyelle, utilise « an ».');
+ fix(/\bsince ((?:one|two|three|four|five|six|seven|eight|nine|ten|\d+) (?:years?|months?|days?|weeks?))\b(?! (?:ago|before|earlier|after)\b)/gi,'for $1','Pour une durée utilise « for ». Réserve « since » au point de départ.');
+ fix(/\bI(?: am|'m) (accountant|auditor|engineer|assistant(?! to\b)|administrator|intern|analyst)\b/gi,'I am an $1','Un métier au singulier demande souvent un article. Devant ce son voyelle, utilise « an ».');
  fix(/\bI(?: am|'m) (cashier|lawyer|teacher|driver|student|manager|nurse|doctor|developer|logistician)\b/gi,'I am a $1','Pour nommer ce métier au singulier, ajoute « a ».');
  fix(/\b(?:a|an) (accountant|auditor|engineer|assistant|administrator|intern|analyst)\b/gi,'an $1','Utilise « an » devant un son voyelle.');
  fix(/\bI (?:have|had) (?:went|did|saw|took)\b/gi,x=>x.replace(/\w+$/,v=>({went:'gone',did:'done',saw:'seen',took:'taken'})[v.toLowerCase()]),'Après have ou had, emploie le participe passé.');
  fix(/\bI (?:did not|didn't) (went|did|saw|took|worked|checked)\b/gi,(_,v)=>"I didn't "+({went:'go',did:'do',saw:'see',took:'take',worked:'work',checked:'check'})[v.toLowerCase()],'Après « didn’t », reprends la base verbale.');
  fix(/\b(can|could|should|must|would|will) to (do|check|go|help|work|send|call|be|manage|speak)\b/gi,'$1 $2','Après un verbe modal, utilise le verbe sans « to ».');
- fix(/\binterested (?:by|on|for)\b/gi,'interested in','La tournure habituelle est « interested in ».');
+ fix(/\binterested (?:by|on|for(?= (?:learning|studying|working|joining|applying|attending|taking|the position|the job|this opportunity|this role)\b))\b/gi,'interested in','La tournure habituelle est « interested in ».');
  fix(/\bresponsible (?:of|to manage)\b/gi,x=>/manage/i.test(x)?'responsible for managing':'responsible for','Utilise « responsible for » suivi d’un nom ou d’un verbe en -ing.');
  fix(/\bI (want|would like|need) (work|learn|join|become|apply|improve|help)\b/gi,'I $1 to $2','Avant ce verbe, ajoute « to ».');
  fix(/\b(discuss|discussed|discussing|discusses) about (?=the |a |our |this |my |your )/gi,'$1 ','« Discuss » prend un complément direct, sans « about ».');
  fix(/\b(informations|advices|equipments)\b/gi,x=>x.slice(0,-1),'Information, advice et equipment sont indénombrables en anglais courant.');
  fix(/\b(\d+|two|three|four|five|six|seven|eight|nine|ten) year of experience\b/gi,(full,n)=>+n===1?full:n+' years of experience','Utilise « years » au pluriel après plusieurs années.');
  corrected=corrected.charAt(0).toUpperCase()+corrected.slice(1);
- return {corrected,notes:[...new Set(notes)]}
+ return {corrected,notes:[...new Set(notes)],...(alternatives.length?{alternatives}:{})}
 }
 const fieldClues=[
  [/enjoy|like|love|learn/,/because|so that|helps|reason/,'Précise ce qui te plaît et pourquoi.'],

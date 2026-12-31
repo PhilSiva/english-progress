@@ -8,7 +8,14 @@ function resumeGuided(id,round){
  const slot=id+'_'+round;
  const g=S.paused[slot];
  if(!g)return;
- pauseGuided();S.guided=g;delete S.paused[slot];save();guided()
+ const active=S.guided,paused=S.paused;
+ S.paused={...paused};
+ pauseGuided();S.guided=g;delete S.paused[slot];
+ if(!save()){
+  S.guided=active;S.paused=paused;
+  return toast('Reprise non enregistrée. La séance reste en pause. Exporte tes progrès ou réessaie.')
+ }
+ guided()
 }
 function pausedList(){
  const items=Object.values(S.paused);
@@ -18,6 +25,8 @@ function pausedList(){
  }).join('')+'</div>'
 }
 function cleanExtras(s,raw,validCode,parseGuided){
+ planner.preferences(s,raw);
+ if(typeof raw.hideFrench==='boolean')s.hideFrench=raw.hideFrench;
  mergeSkillHistory(s,raw.skillHistory);
  mergeMissions(s,raw.missions);
  if(raw.tutor!==undefined)s.tutor=mergeReports([],raw.tutor);
@@ -59,17 +68,17 @@ function saveSafetyCopy(name){
 }
 function safetyControls(){
  try{
-  return ['before-sync','before-import','daily'].map(name=>{
+  return ['before-sync','before-import','daily','before-migration'].map(name=>{
    const slot=key+'-'+name;
    if(!localStorage.getItem(slot))return '';
-   const label={'before-sync':'Avant synchronisation','before-import':'Avant import',daily:'Copie quotidienne'}[name];
+   const label={'before-sync':'Avant synchronisation','before-import':'Avant import',daily:'Copie quotidienne','before-migration':'Avant migration'}[name];
    return btn("restoreLocal('"+name+"')",label+' · '+esc(localStorage.getItem(slot+'-date')||''))
   }).join('')
  }catch{return ''}
 }
 function restoreLocal(name){
  const text=localStorage.getItem(key+'-'+name);
- if(text)restore(new Blob([text]))
+ if(text)return restore(new Blob([text]),false,false,true)
 }
 function rememberAnswer(label,ok){
  if(run.type!=='guided')return;
@@ -100,6 +109,10 @@ function mergeAttempt(result,g){
  const id=sessionId(g);
  const active=result.guided&&sessionId(result.guided)===id;
  const local=active?result.guided:result.paused[id];
+ if(local?.attemptId&&local.attemptId===g.attemptId&&(local.activeSeconds!==undefined||g.activeSeconds!==undefined)){
+  local.activeSeconds=Math.max(local.activeSeconds||0,g.activeSeconds||0);
+  g={...g,activeSeconds:local.activeSeconds}
+ }
  if(local&&!extendsAttempt(local,g))return;
  if(active)result.guided=g;
  else if(!g.finished)result.paused[id]=g;
@@ -107,7 +120,11 @@ function mergeAttempt(result,g){
 }
 // Two exports may contain the same session. Never add aggregate counters blindly.
 function combineBackup(local,incoming){
+ requireProfile(local,incoming);
  const result=clean(JSON.parse(JSON.stringify(local)));
+ if(incoming.profileId)result.profileId=incoming.profileId;
+ planner.preferences(result,incoming);
+ if(local.hideFrench===undefined&&incoming.hideFrench!==undefined)result.hideFrench=incoming.hideFrench;
  mergeSkillHistory(result,incoming.skillHistory);
  mergeMissions(result,incoming.missions);
  if(incoming.tutor)result.tutor=mergeReports(result.tutor||[],incoming.tutor);
@@ -120,22 +137,12 @@ function combineBackup(local,incoming){
  }
  for(const [id,r] of Object.entries(incoming.records)){
   const old=result.records[id];
-  if(!old||r.last>old.last)result.records[id]=r
+  if(old?.eventId&&old.eventId===r.eventId&&JSON.stringify(old)!==JSON.stringify(r))throw Error('eventConflict');
+  if(newerReview(old,r))result.records[id]=r
  }
  result.stars=[...new Set([...result.stars,...incoming.stars])];
- for(const section of ['done','tests','mistakes'])Object.assign(result[section],incoming[section]);
- for(const [d,v] of Object.entries(incoming.log)){
-  const previous=result.log[d];
-  if(!previous){result.log[d]=v;continue}
-  for(const k of ['talk','sessions'])previous[k]=Math.max(previous[k],v[k]);
-  for(const [label,pair] of Object.entries(v.scores)){
-   if(!previous.scores[label]||pair[1]>previous.scores[label][1])previous.scores[label]=pair
-  }
- }
- for(const [id,j] of Object.entries(incoming.journal)){
-  const old=result.journal[id];
-  if(!old||old.count<j.count)result.journal[id]=j
- }
+ for(const section of ['done','tests'])Object.assign(result[section],incoming[section]);
+ mergeActivity(result,incoming);
  for(const [id,v] of Object.entries(incoming.fluency)){
   const old=result.fluency[id];
   if(!old||old.date<v.date)result.fluency[id]=v
@@ -152,17 +159,21 @@ function combineBackup(local,incoming){
 // Estimate only active practice time. Background and long idle gaps are ignored.
 let previousAction=null,unsavedSeconds=0;
 function trackPractice(now=Date.now()){
+ if(pendingPractice)return;
  const practising=!document.hidden&&((page==='run'&&run&&!end())||page==='compose'||page==='mission'||page==='immersion'||page==='sounds'||(page==='leonie'&&!!$('correctionForm')));
  if(practising&&previousAction!==null){
   const elapsed=(now-previousAction)/1000;
   if(elapsed>0&&elapsed<=90){
    const d=day();
    S.time[d]=Math.min(86400,(S.time[d]||0)+elapsed);
+   if(page==='run'&&run.type==='guided'&&S.guided&&!S.guided.finished){
+    S.guided.activeSeconds=(S.guided.activeSeconds||0)+elapsed
+   }
    unsavedSeconds+=elapsed
   }
  }
  previousAction=practising?now:null;
- if(unsavedSeconds>=30||(!practising&&unsavedSeconds>0)){save();unsavedSeconds=0}
+ if(unsavedSeconds>=30||(!practising&&unsavedSeconds>0)){if(save())unsavedSeconds=0}
 }
 function durationText(period){
  const start=period?day(1-period):'';

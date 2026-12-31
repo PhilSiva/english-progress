@@ -574,3 +574,34 @@ header{box-shadow:0 3px 15px #182b3c03}
 @media(min-width:381px) and (max-width:620px){.welcome>div:first-child{flex-wrap:wrap;gap:5px}}
 @media(max-width:900px) and (min-width:821px){.brand{font-size:18px}.brand img{margin-right:5px}nav{gap:12px}nav a{font-size:.85rem}}
 @media(max-width:360px){.tabs a{padding-inline:2px}.tabs{flex-wrap:wrap}.studioitem b{hyphens:auto}}
+
+/* Préférences, clavier et lecture à largeur réduite. */
+.planGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));align-items:end;gap:12px;margin:16px 0}
+.planGrid select,.setup select,#audioScope,#audioBytes{max-width:100%;min-width:0;width:100%}
+#app input[type=checkbox]{width:22px;height:22px;min-height:22px;vertical-align:middle;accent-color:var(--teal)}
+.studioChoice{min-width:0;display:flex;flex-direction:column}
+.studioChoice .studioitem{flex:1;margin:0}
+.studioChoice label,.planGrid label,#app label:has(>#hideFrench){min-height:44px;align-content:center;cursor:pointer}
+.studioChoice label{font-size:.88rem;color:var(--muted);line-height:1.7}
+#app :is(.btn,summary,select,.text,.circle),footer a{min-height:44px}
+#app :is(.btn,.text){white-space:normal;overflow-wrap:anywhere}
+a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--teal);outline-offset:3px}
+#app .missionBox p,.setup,#audioSpace,.studioChoice{overflow-wrap:anywhere}
+#app .planGrid label{min-width:0}
+#audioBytes{accent-color:var(--teal)}
+@media(max-width:480px){.setup .btn,.setup .planGrid, #app .planGrid select{width:100%}.setup .planGrid{grid-template-columns:1fr}.workshops .studioChoice label{font-size:.81rem}}
+@media(max-width:340px){.workshops .studio,.workshops .studio:has(>div),.studio{grid-template-columns:minmax(0,1fr)}.wrap{max-width:100%;overflow-wrap:anywhere}}
+
+/* Le zoom du contenu peut réduire la place disponible sans changer le viewport. */
+header,main.wrap{container-type:inline-size}
+@media(min-width:821px){
+ @container (max-width:940px){
+  header>.wrap{height:auto;min-height:78px;flex-wrap:wrap;gap:8px;padding-block:10px}
+  #nav{flex:1 0 100%;order:3;flex-wrap:wrap;justify-content:space-between;height:auto;gap:6px 12px}
+  #nav a{min-height:44px}
+  .topgrid,.lower,.diagnosisGrid{grid-template-columns:minmax(0,1fr)}
+  .topgrid .programme,.vocabularyFilters,.studio,.workshops .studio{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .skillGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ }
+}
+@media(max-width:610px){footer.wrap>span,footer.wrap #cacheState{display:inline;font-size:.85rem}}

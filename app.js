@@ -50,7 +50,7 @@ function activity(){
 const studio=[
  ['coach','Coach local','Relecture et reformulation','pen'],
  ['immersion','Immersion du jour','Une écoute et un défi à relever','head'],
- ['business','Anglais professionnel','8 mises en situation','bag'],
+ ['business','Anglais professionnel','8 situations et 9 dossiers de gestion','bag'],
  ['teacher','Ma prof Léonie','Conversation avec ChatGPT et bilans','chat'],
  ['teacher/meeting','Anglais en situation réelle','7 simulations avec Léonie','target'],
  ['advanced','Parcours avancé','Défis de nuance et de précision · C1 et C2','book'],
@@ -72,6 +72,7 @@ function home(){
  let fieldIntro=f.id?f.scene:'Choisir un domaine';
  return `<div class="welcome between"><div><h1>Bonjour${S.name?', '+esc(S.name):''} !</h1><p class="date">${date}</p></div>
  <div class="rightlinks">${!S.placed?link('placement',ic('target')+'Évaluer mon niveau','text'):''}${link('settings',ic('bag')+f.name+ic('down'),'btn')}</div></div>
+ ${planner.welcome()}
  <div class="topgrid"><section class="hero"><div class="heroCopy"><div class="eyebrow"><span></span>${exam?'Évaluation':done?'Objectif du jour atteint':'Séance du jour'}</div>
  <h2>${title}</h2><div class="row info">${ic('clock')} ${exam?'10 questions':duration} <em></em> ${levels[l.lv]} · ${exam?'Bilan':resume?(dayCorrections(g).length?'Révisions':'Activité '+(g.at+1)+' sur '+g.steps.length):done?'Pratique libre':r===2?'Consolidation':'Leçon '+(l.id%6+1)+' sur 6'}</div>
  ${btn(exam?'startExam()':'guided()',action+ic('go'),'btn mint')}</div></section>${activity()}${showPlan?programme(g):''}</div>
@@ -102,11 +103,13 @@ function useLevel(lv){
 }
 function settings(){
  return `<div class="narrow">${pageHead('Mon profil','Ces préférences restent sur cet appareil.','home','Accueil')}
+ ${profilePanel()}
  <form class="panel pad stack" onsubmit="saveProfile(event)">
  <label>Prénom ou pseudo (facultatif)<input name="name" maxlength="25" value="${esc(S.name)}" autocomplete="off" placeholder="Ton prénom"></label>
  <label>Niveau de travail<select name="level">${options(levels.map((x,i)=>x+' · '+levelNames[i]),S.lv)}</select></label>
  ${link('placement','Je ne connais pas mon niveau '+ic('go'))}
  <label>Domaine de pratique<select name="field">${themes()}</select></label>
+ ${planner.durationSelect()}
  <label>Objectif par semaine<select name="goal">${[3,5,7].map(g=>opt(g,g+' jours',S.goal)).join('')}</select></label>
  <small>Changer de niveau ou de domaine met la séance en pause. Retrouve-la dans Parcours.</small>
  <label class="row"><input type="checkbox" name="dark" style="width:auto" ${S.dark?'checked':''}> Mode sombre</label>
@@ -123,27 +126,35 @@ function settings(){
  </section>
  <button class="btn primary">Enregistrer mes choix</button>
  <h2>Écoute hors connexion</h2><small>Les nouvelles pistes se chargent à la demande. Pour les écouter sans Internet, télécharge la voix claire une fois sur cet appareil, même si tu avais déjà enregistré l’ancienne voix.</small>
+ ${audioLibrary.panel()}
  ${btn('downloadAudio(this)',ic('save')+'Télécharger les pistes · '+audioSize()+' Mo')}</form>${link('backup','Sauvegarde et confidentialité '+ic('go'))}</div>`
 }
 function progress(i){
  const period=[0,7,30,90].includes(Number(i))?Number(i):30;
  let dates=period?Array.from({length:period},(_,i)=>S.log[day(-i)]).filter(Boolean):Object.values(S.log),sum=k=>dates.reduce((a,d)=>a+d[k],0);
  let scores=badges.map(b=>[b,...dates.reduce(([a,c],d)=>[a+(d.scores[b]?.[0]||0),c+(d.scores[b]?.[1]||0)],[0,0])]);
- return pageHead('Mes progrès',period?'Les '+period+' derniers jours sur cet appareil.':'Toutes tes activités enregistrées.')+link('weekly','Bilan hebdomadaire '+ic('go'),'btn')+trendView(period)+`<div class="numbers">${[[dates.length,'Jours actifs'],[sum('sessions'),'Séances terminées'],[sum('talk'),'Réponses libres']].map(([n,t])=>'<div class="panel pad"><strong>'+n+'</strong><small>'+t+'</small></div>').join('')}</div>
+ return pageHead('Mes progrès',period?'Les '+period+' derniers jours sur cet appareil.':'Toutes tes activités enregistrées.')+link('weekly','Bilan hebdomadaire '+ic('go'),'btn')+link('goals','Objectifs et bilans J+7 / J+30','btn')+planner.actions()+trendView(period)+`<div class="numbers">${[[dates.length,'Jours actifs'],[sum('sessions'),'Séances terminées'],[sum('talk'),'Réponses libres']].map(([n,t])=>'<div class="panel pad"><strong>'+n+'</strong><small>'+t+'</small></div>').join('')}</div>
  <div class="lower"><div><section class="panel pad"><h2>Mes résultats</h2>${scores.map(([b,n,t])=>`<div class="result"><div class="between"><b>${b}</b><span>${t?n+' / '+t+' · '+Math.round(n/t*100)+' %':'À découvrir'}</span></div>${meter(n,t)}</div>`).join('')}<small>Résultats des exercices corrigés, hors test d’orientation. L’oral libre reste en autoévaluation.</small></section></div><div>
  <div class="panel list">${rowLink('review','repeat',3,'À reprendre',due().length+' fiches dues · '+Object.keys(S.mistakes).length+' exercices à revoir')}${rowLink('library/master','star',1,'Mes acquis',learned().length+' fiches maîtrisées sur '+Object.keys(S.records).length+' travaillées depuis le début')}${rowLink('path','path',0,'Parcours '+levels[S.lv],countDone(S.lv)+' / 12 étapes validées')}${rowLink('backup','save',2,'Sauvegarde','Synchroniser le PC et l’iPhone, exporter ou importer')}</div>
  <div class="panel pad"><h2>Comment ça marche ?</h2><p>Une fiche réussie revient après 1, 3, 7, 14, 30 puis 60 jours. À partir de quatre réussites espacées, elle entre dans tes acquis. Une erreur la remet en révision.</p></div></div></div>`
 }
 function backupView(){
- return `<div class="narrow">${pageHead('Sauvegarde',window.epCloud?'Espace privé · compte connecté':'Tes progrès sont enregistrés dans ce navigateur.','progress','Mes progrès')}
+ if(stopSaving)return '<div class="narrow">'+pageHead('Sauvegarde','Récupération locale','progress','Mes progrès')+(invalidSelection===null?recoveryPanel():'')+profilePanel()+'</div>';
+ return `<div class="narrow">${pageHead('Sauvegarde',window.epCloud?'Espace privé · compte connecté':'Vérifie la dernière sauvegarde de ton profil.','progress','Mes progrès')}
+ ${profilePanel()}
+ <section class="panel pad stack"><h2>État de la sauvegarde</h2><p id="capacityInfo"></p><strong role="status" id="capacityAlert"></strong></section>
  ${window.epCloud?window.epCloud.panel():progressSync.panel()}
- <section class="panel pad stack"><h2>Garder une copie</h2><p>Exporte tes données avant de changer d’appareil, d’effacer les données du navigateur ou de réinstaller l’application. Conserve le fichier JSON pour toi.</p>${btn('backup()',ic('save')+'Exporter mes données','btn primary')}<label>Importer une sauvegarde, y compris de la version précédente<input type="file" accept=".json,application/json" onchange="restore(this.files[0]);this.value=''"></label>
- <label>Fusionner avec une autre copie du même profil<input type="file" accept=".json,application/json" onchange="restore(this.files[0],true);this.value=''"></label><small>Fusion prudente. Pour un même jour, le compteur le plus élevé de chaque activité est retenu. Les totaux peuvent être sous-estimés si tu as travaillé séparément sur les deux appareils. Les préférences locales restent prioritaires.</small>
- <small>Si tu importes une copie de l’ancienne version, tes fiches et tes révisions sont reprises. Les enregistrements au micro restent temporaires et ne sont pas inclus.</small></section><section class="panel pad stack"><h2>Copies de secours locales</h2><p>La première modification de la journée garde une copie précédente. Un import garde aussi une copie avant remplacement. Ces copies restent dans ce navigateur. Exporte régulièrement un fichier à part.</p>${safetyControls()}</section></div>`
+ <section class="panel pad stack"><h2>Garder une copie</h2><p>Exporte tes données avant de changer d’appareil, d’effacer les données du navigateur ou de réinstaller l’application. Conserve le fichier JSON pour toi.</p>${btn('backup()',ic('save')+'Exporter mes données','btn primary')}<label>Importer une sauvegarde, y compris de la version précédente<input type="file" accept=".json,application/json" data-import="replace"></label>
+ <label>Fusionner avec une autre copie du même profil<input type="file" accept=".json,application/json" data-import="merge"></label><small>Les nouvelles activités distinctes s’additionnent une seule fois. Pour les anciens totaux du même jour, seul le maximum est conservé. Les préférences locales restent prioritaires.</small>
+ ${window.epCloud?'':'<label>Ouvrir une sauvegarde dans un nouveau profil<input type="file" accept=".json,application/json" data-import="separate"></label>'}
+ <small>Si tu importes une copie de l’ancienne version, tes fiches et tes révisions sont reprises. Les enregistrements au micro restent temporaires et ne sont pas inclus.</small></section><section class="panel pad stack"><h2>Copies de secours locales</h2><p>La première modification de la journée garde une copie précédente. Un import garde aussi une copie avant remplacement. Ces copies restent dans ce navigateur. Exporte régulièrement un fichier à part.</p>${safetyControls()}${rescueLinks()}</section></div>`
 }
 let libQuery='',libFilter='',libCat='',libMax=24;
 function toggleStar(id,el){
- let on=S.stars.includes(id);S.stars=on?S.stars.filter(k=>k!==id):S.stars.concat(id);save();el.classList.toggle('saved',!on);el.setAttribute('aria-pressed',String(!on));
+ const old=S.stars,on=old.includes(id);
+ S.stars=on?old.filter(k=>k!==id):old.concat(id);
+ if(!save()){S.stars=old;return toast('Favori non enregistré. Vérifie le stockage ou l’onglet actif.')}
+ el.classList.toggle('saved',!on);el.setAttribute('aria-pressed',String(!on));
  if(libFilter==='star'&&page==='library')relist()
 }
 const fav=id=>`<button class="circle ${S.stars.includes(id)?'saved':''}" aria-label="Favori" aria-pressed="${S.stars.includes(id)}" onclick="toggleStar('${id}',this)">${ic('star')}</button>`;
@@ -162,6 +173,7 @@ function go(to){
  if(location.hash==='#'+to)route();else location.hash=to;
 }
 function route(){
+ if(pendingPractice)return blockedPractice();
  cancelLocalCoach();
  document.documentElement.classList.toggle('night',S.dark);
  stopAudio();clearMic();[page,part]=location.hash.slice(1).split('/');
@@ -171,26 +183,60 @@ function route(){
  if(page==='home')progressSync.home();
  trackPractice();
  if(page==='run'&&!run&&S.guided&&(!S.guided.finished||(completedDay()&&S.guided.at===S.guided.steps.length))){
-  try{if(sessionStorage.getItem('ep-resume')==='yes'){const g=S.guided;run={...g,title:lessons[g.unit].title,parent:'home',type:'guided',errors:g.errors||[]}}}catch{}
+  try{if(sessionStorage.getItem(scopedKey('ep-resume'))==='yes'){const g=S.guided;run={...g,title:lessons[g.unit].title,parent:'home',type:'guided',errors:g.errors||[]}}}catch{}
  }
  if(page!=='run')resetPractice();
- const routes={advanced:advancedView,coach:coachView,weekly:weeklyView,immersion:immersionView,mission:missionView,business:()=>missionCatalogue('business'),teacher:teacherView,sounds:soundsView,daily:dailyView,scene:sceneView,write:writingList,compose:composeView,notebook:journalView,home,path:pathView,lab:labs,library,settings,progress,backup:backupView,fields:domains,add:addView};
+ const routes={goals:objectives.view,raf:()=>missionCatalogue('raf'),advanced:advancedView,coach:coachView,weekly:weeklyView,immersion:immersionView,mission:missionView,business:()=>missionCatalogue('business'),teacher:teacherView,sounds:soundsView,daily:dailyView,scene:sceneView,write:writingList,compose:composeView,notebook:journalView,home,path:pathView,lab:labs,library,settings,progress,backup:backupView,fields:domains,add:addView};
  const fn=Object.hasOwn(routes,page)?routes[page]:practiceView;
  let selected=page==='run'?run?.parent?.split('/')[0]:page;
- if(selected==='weekly'||selected==='skill'||selected==='notebook'||selected==='diagnostic')selected='progress';
+ if(selected==='goals'||selected==='weekly'||selected==='skill'||selected==='notebook'||selected==='diagnostic')selected='progress';
  if(!['home','path','progress','library','backup','settings','add'].includes(selected))selected='lab';
  if(selected==='backup')selected='progress';if(selected==='add')selected='library';
  $('nav').innerHTML=nav.map(([p,t,ico])=>`<a href="#${p}" ${p===selected?'aria-current="page"':''}>${ic(ico)}${t}</a>`).join('');
  $('profile').innerHTML=themeButton()+link('settings','<b>'+levels[S.lv]+'</b>'+ic('down'),'level')+link('settings',(S.name?esc(Array.from(S.name)[0].toUpperCase()):ic('user'))+'<span class="sr">Mon profil</span>','avatar');
- $('app').innerHTML=fn(part);if(page==='teacher')prepareTeacher();if(page==='library')relist();window.epCloud?.paint();if($('bank'))tokens();
+ if(!fullVocabulary&&!['home','backup','settings','lab','progress','path','goals','coach'].includes(page)){
+  awaitingVocabulary=true;
+  $('app').innerHTML='<section class="panel pad"><p role="status">Chargement des exemples du lexique… Si le réseau est interrompu, recharge la page une fois reconnecté.</p>'+link('home','Accueil')+'</section>';
+  return
+ }
+ awaitingVocabulary=false;
+ $('app').innerHTML=fn(part);if(page==='backup')updateCapacity();if(page==='teacher')prepareTeacher();if(page==='library')relist();window.epCloud?.paint();if($('bank'))tokens();
  document.title=($('app').querySelector('h1')?.textContent||'Accueil')+' · SivaProgress';window.scrollTo(0,0);$('app').focus({preventScroll:true});
+ if(page==='settings')audioLibrary.inspect();
  if(page==='settings'&&part==='audio')$('audioPrefs')?.scrollIntoView()
 }
 function init(){
  readState();if(!window.epCloud)progressSync.init();window.addEventListener('hashchange',route);route();
  for(const event of ['click','input','visibilitychange'])document.addEventListener(event,()=>trackPractice(),true);
  if(window.speechSynthesis)window.speechSynthesis.addEventListener?.('voiceschanged',()=>{if($('voice'))$('voice').innerHTML=voiceOptions($('voice').value)});
- window.addEventListener('pageshow',()=>{if(page==='home')route()});
+ window.addEventListener('pageshow',event=>{if(event.persisted&&page==='home')route()});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&page==='home')route()});
- if(!window.epCloud&&'serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{});
+ if(!window.epCloud&&'serviceWorker'in navigator){
+  const workers=navigator.serviceWorker,label=$('cacheState');
+  let sequence=0;
+  function check(){
+   const worker=workers.controller,n=++sequence;
+   label.textContent='cache v51 non confirmé';
+   if(!worker?.postMessage)return;
+   const channel=new MessageChannel();
+   const timeout=setTimeout(()=>channel.port1.close(),30000);
+   channel.port1.onmessage=event=>{
+    clearTimeout(timeout);channel.port1.close();
+    if(n!==sequence||worker!==workers.controller)return;
+    const result=event.data;
+    label.textContent=result?.cache==='english-progress-5101'&&result.complete===true?'cache v51 prêt':'cache incomplet · reconnecte-toi puis recharge'
+   };
+   worker.postMessage({type:'verify-core',repair:navigator.onLine!==false},[channel.port2])
+  }
+  workers.addEventListener('message',event=>{
+   if(event.source!==workers.controller||event.data?.type!=='core-incomplete'||event.data.cache!=='english-progress-5101')return;
+   ++sequence;
+   label.textContent='cache incomplet · vérifie l’espace disponible puis recharge pour réessayer'
+  });
+  workers.addEventListener('controllerchange',check);
+  window.addEventListener('online',check);window.addEventListener('offline',check);
+  window.addEventListener('pageshow',check);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()});
+  workers.register('./sw.js',{updateViaCache:'none'}).then(()=>workers.ready).then(check).catch(check)
+ }
 }

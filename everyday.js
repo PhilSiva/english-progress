@@ -265,7 +265,7 @@ function nextExchange(choice){
  }
  run.lastFeedback=said&&answer?exchangeFeedback(answer,true):'';
  run.history.push(said?answer||'Réponse à voix haute':'Question passée');
- if(said){run.answered++;stat().talk++}
+ if(said){run.answered++;recordActivity('talk')}
  if(run.at===4&&run.answered){
   const old=S.fluency[run.scene];
   S.fluency[run.scene]={date:day(),runs:(old?.runs||0)+1,rating:old?.rating||1}
